@@ -484,6 +484,13 @@ The profile privacy setting controls whether guests can find the collection thro
 
 When a login expires, import a new session in the identity pool, then open **Edit** on the subscription and select the replacement identity. The subscription keeps the works it has already recorded and its scan baseline. Viewing subscriptions that use a signed-in identity requires the operator role or higher.
 
+### Find a collection ID on the Douyin website
+
+1. Sign in to Douyin on the web and open the **Network** panel in your browser's developer tools first.
+2. On Douyin, select **My profile → Favorites → Collections** (**我的 → 收藏 → 收藏夹**).
+3. Enter `collects/list` in the Network filter, select the matching request, and open **Response**.
+4. Find the entry with your collection's name and copy its `collects_id_str`. This is the `collection_id` DTK uses.
+
 ## Collection notifications and reading saved material
 
 In **Subscriptions → Collections**, choose a processing mode and a notification channel for the collection. The first complete scan records the works already in the collection. When a later scan finds a new work, DTK processes it according to the selected mode and sends a JSON webhook to the channel at the corresponding stage.
