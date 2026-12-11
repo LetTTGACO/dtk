@@ -21,7 +21,9 @@ def upgrade() -> None:
     op.execute(
         "ALTER INDEX ix_video_task_original_frames_requested RENAME TO ix_video_archive_frames_requested"
     )
-    op.execute("ALTER INDEX ix_video_task_original_frames_actual RENAME TO ix_video_archive_frames_actual")
+    op.execute(
+        "ALTER INDEX ix_video_task_original_frames_actual RENAME TO ix_video_archive_frames_actual"
+    )
     op.add_column(ARCHIVES, sa.Column("public_id", sa.Text()))
     op.add_column(ARCHIVES, sa.Column("transcript_data", JSONB(none_as_null=True)))
 
@@ -87,6 +89,8 @@ def downgrade() -> None:
     op.execute(
         "ALTER INDEX ix_video_archive_frames_requested RENAME TO ix_video_task_original_frames_requested"
     )
-    op.execute("ALTER INDEX ix_video_archive_frames_actual RENAME TO ix_video_task_original_frames_actual")
+    op.execute(
+        "ALTER INDEX ix_video_archive_frames_actual RENAME TO ix_video_task_original_frames_actual"
+    )
     op.rename_table(FRAMES, "video_task_original_frames")
     op.rename_table(ARCHIVES, "video_task_originals")
