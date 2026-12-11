@@ -1,6 +1,6 @@
 # 安装与部署
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/02-installation.md)
 
@@ -10,31 +10,14 @@
 
 如果你只想用最短的路径先跑起来，先看 [快速开始](./01-quickstart.md)，等到需要改点什么时再回到这里。
 
-## 走哪条路
+## 部署方式
 
-安装有两条路，先选一条再往下读。
-
-| | Docker Compose | 手动部署 |
-|---|---|---|
-| 适合谁 | 绝大多数人，生产也包括在内 | 不能用 Docker 的环境，或者你要改代码 |
-| 宿主机上要自己装 | 只有 Docker | PostgreSQL 17 + TimescaleDB、Redis 8、Python 3.12、uv；要构建控制台还得有 Node 22 |
-| 起一套要多久 | 拉镜像的时间 | 半小时起步，其中一半花在 TimescaleDB 上 |
-| 升级 | `./dtkctl upgrade`；手工则是 `git pull`、`pull`、跑迁移、`up -d` | `git pull`、`uv sync`、跑迁移、重启 systemd |
-| 资源上限、只读根文件系统、能力裁剪、非 root 用户 | compose 文件里已经写好 | 你自己用 systemd 补回来 |
-| 出问题来问我 | 我这边能一比一复现 | 你那台机器是独一份，我只能猜 |
-| 从这里开始读 | [首次安装](#首次安装) | [不用 Docker 运行](#不用-docker-运行)（开发）、[在裸机上做生产部署](#在裸机上做生产部署)（生产） |
-
-**推荐 Docker**，理由不是容器时髦，而是这套东西对环境挑剔的地方，compose 文件已经替你固定住了：数据库必须是带
-TimescaleDB 扩展的 Postgres 17（普通 `postgres:17` 镜像不行），浏览器镜像里的 CloakBrowser 钉在具体某个 commit 上，
-四个服务的启动顺序靠健康检查串起来，每个容器的内存、CPU、PID 上限和只读根文件系统都是写死的。手动部署这些都得你自己
-重建一遍——[在裸机上做生产部署](#在裸机上做生产部署) 那一节把要补的东西逐条列了出来，翻过去看一眼要补多少，
-再决定走哪条路也不迟。
+默认用 [Docker Compose 从源码构建](#首次安装)。Compose 会启动 TimescaleDB 和 Redis，并在 API 和 worker 启动前运行数据库迁移。开发环境或无法使用 Docker 时，见[不用 Docker 运行](#不用-docker-运行)。
 
 ### 全文目录
 
 **先做准备**
 
-- [用脚本装和管](#用脚本装和管) —— 引导式安装，之后也是这套实例的运维菜单
 - [你需要准备什么](#你需要准备什么) —— 机器规格、磁盘、以及换自己的数据库前必须知道的两件事
 - [这套默认值是按什么机器写的](#这套默认值是按什么机器写的) · [三档配置](#三档配置) · [怎么改这些上限](#怎么改这些上限) · [转写和浏览器在同一台机器上](#转写和浏览器在同一台机器上)
 - [中国大陆的网络准备](#中国大陆的网络准备) —— 从大陆机器上装，先换源，不换大概率卡在拉镜像那步
@@ -165,10 +148,10 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk \
   -f docker/compose.yml -f compose.host.yml --profile browser up -d
 ```
 
-三个参数一个都不能少，忘一个就出怪事，所以值得包一个脚本。（[引导式脚本](#用脚本装和管) 会连同上面那份 `compose.host.yml` 一起生成这个文件，数值按你这台机器算。下面是它做了什么，以及你想自己写时怎么写。）
+经常使用这个覆盖文件时，可以把这些参数存进本地脚本。
 
 ```bash
-cat > dtkctl <<'EOF'
+cat > compose-dtk <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -176,9 +159,9 @@ export COMPOSE_ENV_FILES=.env
 exec docker compose -p dtk -f docker/compose.yml -f compose.host.yml \
   --profile browser --profile downloader "$@"
 EOF
-chmod +x dtkctl
-./dtkctl up -d
-./dtkctl logs -f api
+chmod +x compose-dtk
+./compose-dtk up -d --build
+./compose-dtk logs -f api
 ```
 
 几个调参的方向，按效果排序：
@@ -220,76 +203,6 @@ chmod +x dtkctl
 `transcriber: { mem_limit: 1536m, memswap_limit: 1536m }`，免得那 4g 的上限加进一个
 机器根本没有的总数里。它不设 `cpuset`：哪些核空闲，取决于这台机器上还跑着什么。
 
-## 用脚本装和管
-
-上面那条 Docker 路线，有一个引导式脚本可以替你走完，并且之后一直用它管这套实例。
-它是中英双语的两份，见 [install/README.md](../../install/README.md)。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Evil0ctal/Douyin_TikTok_Download_API/main/install/install.zh.sh -o install.zh.sh
-less install.zh.sh    # 先读一遍再跑
-bash install.zh.sh
-```
-
-**第一次跑**：它识别发行版、检查 Docker（没有就问你要不要装）、按 Docker 能用的核数和内存
-（在 Docker Desktop 或 OrbStack 上是虚拟机的）算出合适的资源上限，然后问你七个问题 —— 装哪、绑什么地址端口、要不要浏览器容器、
-要不要下载器、要不要离线转写、用已发布镜像还是源码构建。它克隆 `main`，再以分离状态检出最新 Release 的 tag
-—— `DTK_VERSION` 可以指定别的 Release，`DTK_REPO_URL` 或 `DTK_GH_PROXY` 可以指定从哪个镜像克隆，
-[克隆之前会先问你](#用镜像克隆以及它的风险) —— 并把那个版本号作为
-`DTK_IMAGE_TAG` 写进 `.env`，而不是 `latest`。同一个项目名下已经有旧安装留下的数据卷时，它不会在上面另起炉灶：
-那个数据库只有旧安装的 `.env` 打得开，所以它会停下来告诉你该怎么办。转写选了"要"，它还会问模型放在哪：
-目录里已经有模型就直接用；是空的，就问你要不要下载 —— 从 ModelScope 下约 242 MB，钉在
-[准备 FunASR ONNX 模型](./18-funasr-models.md) 验证过的 commit 上，每个文件都对一遍 SHA-256。
-开了浏览器的话，镜像装的是 `docker/compose.yml` 指定的那个 [CloakBrowser 版本](#构建浏览器镜像cloakbrowser-版本固定)；
-脚本不会把它抄进 `.env`，所以每次升级它都跟着代码走。跑完它生成三样东西，正是本页后面教你手写的那三样：
-
-| 它生成的 | 本页对应的章节 |
-|---|---|
-| `.env`，密钥用 `openssl rand` 生成，权限 0600 | [首次安装](#首次安装) 第 2 步 |
-| `compose.host.yml`，上限按本机缩放 | [怎么改这些上限](#怎么改这些上限) |
-| `dtkctl`，带齐项目名、两个 compose 文件和 `COMPOSE_ENV_FILES` | 同上那一节 |
-
-**再跑一次**：它发现已经装过了（位置是问 Docker 要的，装在哪都找得到），于是打开菜单
-而不是重新安装。加了 `--yes`、设了 `DTK_INSTALL_DIR` 它也照样会找；加了 `--yes` 或者没有终端时，它什么都不改，
-只提示你用 `./dtkctl upgrade`。菜单是：
-
-- **状态** —— 版本、容器、磁盘占用，并和 GitHub 最新 Release 比一下
-- **升级** —— 把代码切到目标 Release 的 tag（源码构建的安装跟着 main 走）、检查新的 compose 配置、
-  拉目标版本的镜像（源码构建的安装则是重新构建）、重建浏览器镜像、做一份备份、跑迁移，这些都过了
-  才把版本号写进 `.env` 并重启。重启之前失败的话，代码和 `.env` 会放回原样，旧版本照样在跑
-- **管理** —— 改口令、加管理员、账号列表、备份、恢复、自检、日志、重启、改任意运行时设置、
-  清理磁盘，以及开关转写。打开时走和安装时一样的模型步骤，拉取或构建镜像，再重建整套容器；
-  关闭时删掉那个容器，模型留在原地。两种情况都只改 `dtkctl` 里那一个 `--profile` 参数，
-  你在那个文件里改过的其他东西都不会丢。恢复时填列表里的归档名即可，而且和所有恢复一样，它只补缺、
-  什么都不覆盖（见[运维](./10-operations.md#恢复归档)）
-- **停止或移除** —— 三档：只停（容器保留，所以还找得到这份安装；`./dtkctl up -d` 就能再启动）、
-  连数据卷一起删、再连安装目录一起删。后两档要求打出 `delete` 这个词，不是 y/n，并且会先告诉你
-  怎么把备份拷出来
-
-`bash install.zh.sh --manage` 可以直接进这个菜单；升级还有一条什么都不问的命令，在安装目录里运行：
-
-```bash
-./dtkctl upgrade                    # 升到最新的 Release
-./dtkctl upgrade 5.1.6              # 或者升到这个版本；也可以写 v5.1.6、5.1（5.1.x 里最新的）、sha-<commit>
-./dtkctl upgrade 5.1.6 --no-backup  # 不做升级前的那次备份
-```
-
-升级就是这一条——`.env` 里的版本号归脚本管，不归你管。它把代码切到那个 Release 的 tag 之后，会把剩下的步骤交给
-随它一起来的那份脚本，所以跑的永远是新版本的步骤。接下来依次是：Compose 对新配置的检查、拉取或构建、浏览器
-镜像、用 `dtk backup create` 往备份卷里做一份备份（只在 API 跑着时做；备份失败升级就停下）、跑迁移，这些之后
-才是 `.env` 里新的 `DTK_IMAGE_TAG` 和重启。重启之前任何一步失败，或者按了 Ctrl-C，代码和 `.env` 都会放回原样，
-正在跑的版本不受影响；再跑一次，就能把半路停下的升级做完。缺了这个数据库最新那次迁移的 Release，在拉任何东西
-之前就会被拒绝：迁移不会倒着跑，要回到那个版本，得新装一份它，再把在它上面做的备份恢复进去。5.1.6 之前装的
-实例，第一次升级时就会有这条命令：从菜单里升，或者在它的目录里跑一次 `git pull && bash install/install.zh.sh --upgrade`。
-
-升级还会拿掉本项目自己写进 `.env` 的那行 `CLOAKBROWSER_COMMIT`（旧 `.env.example` 里的 CloakBrowser 0.5.10，
-或 5.1.4 到 5.1.6 的安装脚本写的 0.6.3），原地留一行注释，从此浏览器镜像跟着代码走。你自己选的版本会保留，
-但会警告你这份代码的浏览器依赖是用另一个版本验证的。版本一变，重建浏览器镜像要下载新的 Chromium，得花上几分钟。
-
-**本页剩下的内容还是值得读。** 脚本做的就是下面这些事，只是替你做了；想知道它为什么
-那样做、或者想偏离它的默认选择时，答案都在下面。
-
-
 ## 中国大陆的网络准备
 
 这一节只对从中国大陆的机器上安装的人有用，其他地方跳过就好。
@@ -302,15 +215,7 @@ Docker Hub 代理），所以每节末尾都给了一条自己验证的办法。
 
 ### Docker 镜像
 
-走推荐路径、只拉预构建镜像的话，需要从 Docker Hub 拉的是四个，开了转写再加第五个：
-
-| 镜像 | 谁在用 |
-|---|---|
-| `evil0ctal/douyin_tiktok_download_api` | `api`、`worker`、`migrate` 共用同一个 |
-| `evil0ctal/douyin_tiktok_download_api-downloader` | `downloader`（可选 profile） |
-| `evil0ctal/douyin_tiktok_download_api-transcriber` | `transcriber`（可选 profile；从第一个包含转写功能的 Release 开始发布，更早的 tag 没有这个镜像） |
-| `timescale/timescaledb-ha:pg17` | `postgres` |
-| `redis:8-alpine` | `redis` |
+数据库和队列分别使用 `timescale/timescaledb-ha:pg17` 和 `redis:8-alpine`。从源码构建还会下载 Dockerfile 指定的基础镜像，以及启用的服务所需的依赖。
 
 转写模型不是镜像，也不走 Docker Hub：它们是从 ModelScope 下的约 242 MB，在大陆通常很快。
 见 [准备 FunASR ONNX 模型](./18-funasr-models.md)。
@@ -385,7 +290,7 @@ TimescaleDB 的包在 packagecloud.io 上，据我所知没有国内镜像。这
 项目用 [uv](https://docs.astral.sh/uv/) 管依赖。
 
 ```bash
-# uv 自己：官方安装脚本走 GitHub，慢就从 PyPI 装
+# 需要时从 PyPI 安装 uv
 pip install uv -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 # 依赖索引：uv 认这个环境变量
@@ -438,7 +343,7 @@ npm config set registry https://registry.npmmirror.com
 git config --global http.https://github.com.proxy http://127.0.0.1:7890
 ```
 
-没有代理可用时，安装脚本也可以改从镜像克隆，先读[用镜像克隆，以及它的风险](#用镜像克隆以及它的风险)。
+通过 GitHub 或自己控制的代理克隆私有仓库。
 
 Docker 构建里的网络访问不走宿主机的 git 配置，代理要通过 build 参数传进去。**大写、小写两套都要传**：
 apt 只认小写的 `http_proxy`，只传大写的话，apt 那一步照样直连 Debian 的源。这几个都是 BuildKit 的预定义参数，
@@ -459,51 +364,9 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml build \
 没有代理可用时，构建里的 apt 和 PyPI 可以改用镜像，见
 [构建镜像时的 apt 和 PyPI 镜像](#构建镜像时的-apt-和-pypi-镜像)。
 
-### 用镜像克隆，以及它的风险
-
-没有代理可用时，安装脚本也可以改从本仓库的镜像克隆。**默认始终是 GitHub 官方源**；换源之前，先看清楚它
-交出去的是什么：
-
-- **镜像经手你装的全部代码**，包括 `docker/compose.yml`，也就决定了跑哪些镜像。脚本没法分辨镜像给的和
-  GitHub 上的是不是同一份：被攻破的、或者你不了解的人运营的镜像，可以换给你别的代码。
-- **之后的每一次升级也经它的手。** 克隆之后代码目录的 origin 就是这个镜像，`dtkctl upgrade` 一直从它取，
-  不会自己切回 GitHub。
-- **只用你自己运营或信得过的镜像。** 只放行本仓库的自建中转（比如 Cloudflare Workers）最干净；公共镜像站
-  请自行甄别。
-
-有两种写法。`DTK_GH_PROXY` 是加在 GitHub 地址前的前缀，只接受 `https://` 开头的；`DTK_REPO_URL` 是完整的
-克隆地址，两个都设时以它为准。脚本本身也要经镜像下载，这一步的前缀得手动加：
-
-```bash
-curl -fsSL https://<镜像>/https://raw.githubusercontent.com/Evil0ctal/Douyin_TikTok_Download_API/main/install/install.zh.sh -o install.zh.sh
-less install.zh.sh    # 经镜像拿到的脚本，更要先读一遍
-DTK_GH_PROXY=https://<镜像>/ bash install.zh.sh
-```
-
-克隆之前，脚本会把上面这些再说一遍，问你是否从这个镜像克隆；直接回车就是不克隆，什么都不改。
-带 `--yes` 时，设了这个变量本身就算你的回答。
-
-它管不到这几处：
-
-- 开了浏览器容器时，构建要从 GitHub 安装 CloakBrowser（上面那条 `pip install`），不走这个前缀，
-  还是要靠构建时代理；只放行本仓库的中转也不会放行它。
-- 浏览器镜像构建接着要下载 Chromium，地址是 `cloakbrowser.dev`，会跳转到 GitHub Release。这一步也不走
-  这个前缀：用构建时代理，或者见[浏览器二进制的下载镜像，以及它的风险](#浏览器二进制的下载镜像以及它的风险)。
-- 构建里的 apt 和 PyPI 也不走这个前缀，见[构建镜像时的 apt 和 PyPI 镜像](#构建镜像时的-apt-和-pypi-镜像)。
-- 查最新 Release 时，脚本先问 `api.github.com`，10 秒没有回应就改从镜像读 tag，只是慢一些。
-- 镜像拉取走 Docker Hub，靠的是前面配的镜像加速器。
-
-对已经装好的实例设 `DTK_GH_PROXY` 不起作用，它从代码目录的 origin 取。要换到镜像或者切回 GitHub，
-就改这个 origin（换到镜像同样有上面的风险）：
-
-```bash
-git -C /opt/dtk remote set-url origin https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-```
-
 ### 构建镜像时的 apt 和 PyPI 镜像
 
-浏览器镜像总是在本机构建，转写镜像在不用已发布版本时也是。构建在容器里进行，宿主机上换过的 apt 源和
-`pip config` 都传不进去。没有构建代理时，在 `.env` 里设：
+浏览器和转录镜像在容器中构建，宿主机的 apt 和 pip 配置不会传进去。需要时可在 `.env` 中设置。
 
 ```bash
 # 写在 .env 里
@@ -523,13 +386,13 @@ PYPI_MIRROR=https://pypi.tuna.tsinghua.edu.cn/simple
 - **PyPI 镜像能。** 浏览器和转写的依赖只锁了版本、没锁哈希，镜像给什么 pip 就装什么。用大厂、高校或者你自己的
   镜像；只接受 `https://` 也是这个原因，明文的话路上任何人都能换包。
 
-它们只在构建时读取，改完要重新构建：`./dtkctl build browser-rpc`，开了转写再跑一次
-`./dtkctl build transcriber`。用上镜像时，构建日志里会出现几行 `package-mirrors:`，写明换成了哪个地址。
-值写错了（缺 `http://` 或 `https://`、带了奇怪的字符），或者镜像里根本没有可替换的 Debian 源，构建会在这一步
-报错停下，不会默默照旧去连官方源。安装脚本卡在 apt 或 pip 那步时 `.env` 已经写好了，加上这两行再跑一次脚本即可。
+这些参数在构建时生效。修改后重建使用它们的服务。
 
-app 镜像没有这两个开关：它的 Python 依赖由 `uv sync --frozen` 按 `uv.lock` 里记下的地址下载，换索引不起作用。
-走推荐路径、拉已发布的镜像就不用构建它；要自己构建，就用[构建时代理](#github-与构建时代理)。
+```bash
+docker compose --env-file .env -p dtk -f docker/compose.yml build browser-rpc
+```
+
+使用转录时，也重建 `transcriber`。构建日志中的 `package-mirrors:` 会显示实际使用的地址。应用镜像使用 `uv.lock` 里的依赖地址，访问不到时可用[构建时代理](#github-与构建时代理)。
 
 ### 浏览器二进制的下载镜像，以及它的风险
 
@@ -559,9 +422,8 @@ Downloading from https://cloakbrowser.dev/chromium-v146.0.7680.177.5/cloakbrowse
 CLOAKBROWSER_DOWNLOAD_MIRROR=https://<镜像>/https://github.com/CloakHQ/cloakbrowser/releases/download
 ```
 
-只接受 `https://` 开头的地址。它只在构建时读取，改完要重新构建浏览器镜像（`./dtkctl build browser-rpc`），
-构建日志里会多一行 `with a mirror the release signature is NOT checked`，提醒这一次没有校验。安装脚本卡在
-这一步时 `.env` 已经写好了，加上这一行再跑一次脚本即可。
+只接受 `https://` 开头的地址。它只在构建时读取，改完要重新构建浏览器镜像（`docker compose --env-file .env -p dtk -f docker/compose.yml build browser-rpc`），
+构建日志里会多一行 `with a mirror the release signature is NOT checked`，提醒这一次没有校验。
 
 ### 换完之后确认一遍
 
@@ -612,23 +474,18 @@ npm config get registry
 
 ## 首次安装
 
-**1. 把仓库拉下来。** compose 文件、Dockerfile 和迁移脚本都在里面，默认分支就是 v5。下面的命令
-一律在仓库根目录执行：
+**1. 克隆 DTK。** 使用有仓库访问权限的 GitHub 账号。后续命令在仓库根目录执行。
+
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
-```
-
-拿到的是不是对的代码树，看一眼这个文件就知道——它不存在说明你在 `v4` 分支上，本页一条都不适用：
-
-```bash
-ls docker/compose.yml
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 **2. 写 `.env`。** 两个密码用 hex 而不是 base64，因为它们最终会出现在连接 URL 里，而 `+` 和 `/` 在那里需要转义：
 
 ```bash
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -652,7 +509,7 @@ EOF
 **3. 把整套栈拉起来。** 第一次会构建 `dtk-app` 镜像，其中包含一次 `npm ci` 和一次 `uv sync`，需要几分钟：
 
 ```bash
-docker compose -p dtk -f docker/compose.yml up -d --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
 ```
 
 `--wait` 只有在每个服务都报告健康之后才返回。`api` 的健康检查是就绪探针，所以 `--wait` 成功返回意味着
@@ -878,9 +735,7 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
 还是同样的形式，多了一个模型目录。不设 `DTK_TRANSCRIBER_URL` 的话，`POST /api/v1/transcriptions` 返回 `501`，
 并说明怎么打开。这里的 `COMPOSE_ENV_FILES=.env` 不能省：模型路径是 Compose 插值读的，不带它，根目录 `.env`
 里的这一行根本不会被看到——见 [compose 读取 `.env` 的两种方式](#compose-读取-env-的两种方式)。路径请写绝对路径：
-compose 里的默认值 `./models/funasr-onnx` 是相对 `docker/` 解析的，不是仓库根目录。用已发布镜像时，在 `DTK_IMAGE` 旁边再设
-`DTK_TRANSCRIBER_IMAGE=evil0ctal/douyin_tiktok_download_api-transcriber`，去掉 `--build`；转写功能之前的
-Release 没有这个镜像，那就本地构建或者先升级。浏览器也在同一台机器上的话，读一下
+compose 里的默认值 `./models/funasr-onnx` 是相对 `docker/` 解析的，不是仓库根目录。浏览器也在同一台机器上的话，读一下
 [转写和浏览器在同一台机器上](#转写和浏览器在同一台机器上)。
 
 三个一起开：
@@ -1039,9 +894,9 @@ docker compose -p dtk -f docker/compose.yml config
 |---|---|---|
 | `DTK_BIND_HOST` | `127.0.0.1` | api 端口发布到宿主机的哪个地址 |
 | `DTK_BIND_PORT` | `8000` | api 发布到宿主机的哪个端口 |
-| `DTK_IMAGE` | `dtk-app` | 应用镜像的仓库名。设成 `evil0ctal/douyin_tiktok_download_api` 就拉已发布的那个 |
-| `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | 下载器镜像的仓库名；已发布的是 `evil0ctal/douyin_tiktok_download_api-downloader` |
-| `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | transcriber 镜像的仓库名；已发布的是 `evil0ctal/douyin_tiktok_download_api-transcriber` |
+| `DTK_IMAGE` | `dtk-app` | 本地应用镜像名 |
+| `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | 本地下载器镜像名 |
+| `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | 本地转录镜像名 |
 | `DTK_IMAGE_TAG` | `dev` | 上面三个镜像以及 `dtk-browser-rpc` 的标签 |
 | `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | 放着 `sensevoice/`、`vad/` 的宿主机目录，只读挂载。默认值相对 `docker/` 解析，所以请写绝对路径 |
 | `DTK_REDIS_MAXMEMORY` | `320mb` | Redis 的 `maxmemory`。保持明显低于容器的 512m 上限 |
@@ -1302,68 +1157,9 @@ Postgres 或 Redis 挂掉时，`/readyz` 返回 `503` 并带上分组件的明�
 
 ## 升级
 
-最省事的办法是 [引导式脚本](#用脚本装和管)：在它的目录里运行 `./dtkctl upgrade`。它会向
-GitHub 问最新的 Release、检出它的 tag、拉镜像、备份、跑迁移、重启 —— 迁移跑完才把新版本号写进 `.env`，
-重启之前任何一步失败都会把代码和 `.env` 放回原样，旧容器照样在跑。下面是它做的每一步，手工版。
+按[安全地升级](./10-operations.md#安全地升级)先备份实例，再更新 GitHub 工作副本、重建已启用的服务并检查迁移。沿用原来的代码目录、项目名、`.env`、`DTK_SECRET_KEY` 和 profile 参数。
 
-**先备份。** 归档是逻辑导出，不是卷快照，而且恢复它需要同一个 `DTK_SECRET_KEY`——凭据是以加密状态导出的。
-
-```bash
-docker compose -p dtk -f docker/compose.yml exec api dtk backup create -o /var/lib/dtk/backups
-docker compose -p dtk -f docker/compose.yml exec api dtk backup list --dir /var/lib/dtk/backups
-```
-
-必须显式传 `-o`：CLI 自己的默认值是相对路径 `backups/`，而容器根文件系统是只读的，所以在容器里不带参数跑
-`dtk backup create` 会失败。`DTK_BACKUP_DIR` 是控制台和 worker 用的，不是 CLI 用的。除非你传
-`--include-identities`，身份不会进归档，因为它们绑着代理和出口地址，而新机器并没有那些。
-
-把归档从卷里拷出来：
-
-```bash
-docker compose -p dtk -f docker/compose.yml cp \
-  "api:/var/lib/dtk/backups/<file>" ./
-```
-
-然后升级：
-
-```bash
-git pull
-export COMPOSE_ENV_FILES=.env    # 让 compose 从 .env 里读 DTK_IMAGE_TAG
-docker compose -p dtk -f docker/compose.yml build              # 源码构建
-docker compose -p dtk -f docker/compose.yml pull api worker    # 或者：用已发布镜像
-docker compose -p dtk -f docker/compose.yml up -d --wait
-```
-
-用已发布镜像且 `DTK_IMAGE_TAG=latest` 的，`.env` 什么都不用改：`latest` 就是最新的 Release。
-钉了版本号或 `sha-` 构建的，拉之前先在 `.env` 里改掉它，这就是钉住的代价；`./dtkctl upgrade`
-替你省掉的正是这一步。脚本装的代码停在某个 Release 的 tag 上而不是 `main` 上，所以那里的 `git pull`
-没有分支可拉；改用 `git fetch origin tag v5.1.7 && git checkout --detach v5.1.7`，写上你要升到的那个 Release。
-
-`migrate` 每次启动都会跑，Alembic 是幂等的，所以表结构变更会自己应用。命名卷在重建中保留。
-
-[运维](./10-operations.md#安全地升级)把同一次升级写成了带编号的流程：先备份，升级后再查 `/readyz` 和 migrate
-日志；下面这几条对它同样适用。
-
-有三件事需要知道：
-
-- **`build` 和 `pull` 只作用于当前激活 profile 里的服务。** 要更新浏览器、下载器或转写镜像，就把 profile
-  参数带上——用已发布镜像时还要点名拉 `downloader` 和 `transcriber`，否则它们停在旧版本，旁边是新的 API。
-  浏览器镜像从不发布，所以每次升级都要重建，装的是新的 `docker/compose.yml` 指定的 CloakBrowser 版本；
-  那个版本变了的话，重建要下载新的 Chromium，得花上几分钟。如果你的 `.env` 里还留着从旧 `.env.example` 抄来的
-  `CLOAKBROWSER_COMMIT`，除非那是你有意选的版本，否则删掉它——不然上面的 export 会让构建一直停在它上面，
-  而代码已经往前走了。tag 不变时（`latest`，或源码构建的 `dev`）漏掉这次重建，跑着的就还是旧的浏览器代码。
-  要退到转写功能之前的 tag，得先关掉转写，因为那个 tag 根本没有 transcriber 镜像可拉。
-- **CLI 里的迁移是单向的。** `dtk migrate` 只升不降，没有 downgrade 命令。要回滚一个改过表结构的版本，
-  意味着新装一份旧版本，再把升级之前做的备份恢复进去，因为恢复是补齐而不是回退
-  （见[运维](./10-operations.md#安全地升级)）。`./dtkctl upgrade` 会在拉任何东西之前就拒绝这样的降级。
-- **绝不要在升级中顺手改 `DTK_SECRET_KEY`。** 所有已存的 cookie 和代理凭据都用它加密。如果它非改不可，
-  就把受影响的身份退休，然后重新铸造或导入。
-
-如果你想自己掌握升级时机、而不是让它在容器启动时发生，就手动执行迁移：
-
-```bash
-docker compose -p dtk -f docker/compose.yml exec api dtk migrate
-```
+重建时命名卷会保留数据库和已存文件。如果迁移改变了表结构，需要在单独的旧版本实例里恢复升级前的备份。
 
 ## 扩容：增加 worker
 
@@ -1399,8 +1195,8 @@ Postgres 没有 CPU 上限，Redis 是整套栈里最小的东西，所以这两
 先把仓库拉下来，下面的命令都在仓库根目录执行：
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 如果你手上还没有数据库和 Redis，先起一套。仓库里带了一个测试夹具用的 compose 文件，把它们发布在非默认端口上，
@@ -1528,7 +1324,7 @@ sudo -u postgres psql -d dtk -tAc \
 
 ```bash
 sudo useradd --system --create-home --home-dir /opt/dtk --shell /usr/sbin/nologin dtk
-sudo -u dtk git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git /opt/dtk/app
+sudo -u dtk git clone https://github.com/LetTTGACO/dtk.git /opt/dtk/app
 cd /opt/dtk/app
 
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u dtk sh

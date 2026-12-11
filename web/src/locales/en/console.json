@@ -2787,7 +2787,7 @@
   },
   "mcp": {
     "title": "MCP",
-    "description": "Point an agent at this instance. The same tools, the same identity pool, the same rate limits as the REST API.",
+    "description": "Connect your AI client to this instance’s /mcp/ endpoint with one DTK API key.",
     "endpoint": {
       "title": "Endpoint",
       "body": "Generated from the address you reached this page on.",
@@ -2798,7 +2798,7 @@
       "host": "127.0.0.1 only works for an agent on this machine. An agent somewhere else needs an address it can actually reach, and this instance behind TLS.",
       "cookie": "The console session cookie is not accepted here. MCP takes API keys and nothing else, so a browser that is already signed in cannot be used as a credential."
     },
-    "noKeys": "There are no API keys yet, and MCP will not accept anything else. Create one under Access control → API keys, with read access to the platforms you want the agent to reach.",
+    "noKeys": "Create a key under Access control → API keys and grant access for the platform, media, transcription or archive tools you plan to use.",
     "configure": {
       "title": "Client configuration",
       "body": "Pick a client. The address is filled in for you; the key is not.",
@@ -2833,11 +2833,11 @@
     },
     "tools": {
       "title": "Tools",
-      "body": "Available tools and the data they return."
+      "body": "Tools available through this instance’s built-in /mcp/ endpoint."
     },
     "tool": {
       "parse_url": "Fetch whatever a link points at. The place to start when you have a URL.",
-      "get_video": "Read a post and check whether its video has been saved.",
+      "get_video": "Read a post and get a temporary download link when its media is ready and the key has media:read.",
       "get_user": "An author profile.",
       "list_user_posts": "An author's posts, one page at a time.",
       "list_comments": "Top-level comments on a post, one page at a time.",
@@ -2852,7 +2852,7 @@
     },
     "usage": {
       "title": "Notes for whoever is writing the prompts",
-      "async": "Use get_task with task_id to follow a download or transcription. Pass result_id to get_task when a platform query is pending.",
+      "async": "Call get_task with task_id to follow a download or transcription, or with result_id to collect a pending platform query. If the work is still running, check again with the same ID.",
       "scopes": "A key is bounded by the scopes it was minted with, even if an administrator owns it. A key with only douyin:read cannot reach TikTok through MCP any more than through REST.",
       "paging": "Listing tools page. Ask for the next page with the cursor they return rather than raising the count, which is the mistake the server instructions specifically warn the agent about.",
       "rest": "The same operations over REST"

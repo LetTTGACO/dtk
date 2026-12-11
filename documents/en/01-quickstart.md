@@ -1,6 +1,6 @@
 # Quick start
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/01-quickstart.md)
@@ -22,7 +22,7 @@ repository root, so without it the command finds no configuration at all.
 | Requirement | Detail |
 |---|---|
 | Docker Engine + Compose v2 | Check with `docker compose version`. The compose file uses the `env_file` long syntax (`path:` / `required:`), which needs Compose v2.24 or newer. |
-| `git` | To obtain the source. There is no published image registry for this project; the application images are built locally on the first `up`. |
+| `git` and access to `LetTTGACO/dtk` | Clone the source used to build the local application image. |
 | `openssl` | Generates the secrets in step 2. Any CSPRNG will do, but the commands below use `openssl`. |
 | RAM | 2 GB is enough for the core stack in practice; the container ceilings in `docker/compose.yml` sum to 3.5 GiB, so 4 GB is the safe figure. 8 GB if you also run the browser container. |
 | Disk | Roughly 4.5 GB of images for the core stack, ~6.3 GB with the browser container, before volumes and build cache. 15 GB free is comfortable. |
@@ -57,19 +57,11 @@ on tmpfs (`/tmp` at 3g, `/profiles` at 1g), and tmpfs is RAM, not free disk.
 
 ## Step 1 — Get the source
 
-v5 is a rewrite that shares no code with V4. Clone the repository — the default
-branch is v5:
+Clone DTK using a GitHub account with access to the repository. Run the remaining commands from the checkout.
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
-```
-
-Confirm you have the right tree before going further — if this file is missing,
-you are on V4 and nothing below will work:
-
-```bash
-ls docker/compose.yml
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 ## Step 2 — Write `.env`
@@ -82,6 +74,7 @@ install is not encryption, which is why there is no default to fall back on.
 Write the file at the **repository root**, not in `docker/`:
 
 ```bash
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -185,7 +178,7 @@ own dependencies; to build a different revision on purpose, see
 Core stack (postgres, redis, migrate, api, worker):
 
 ```bash
-docker compose -p dtk -f docker/compose.yml up -d --wait --wait-timeout 300
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait --wait-timeout 300
 ```
 
 The first run builds `dtk-app` — a Node stage for the console, a `uv sync

@@ -1,6 +1,6 @@
 # 常见问题与术语表
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/17-faq.md)
 
@@ -47,7 +47,7 @@ README 里用一段话说的是同一件事，这是有意为之。项目的立�
 
 | 义务 | 说明 |
 | --- | --- |
-| 保留协议与版权声明 | 分发副本时带上 `LICENSE` 文件，并保留已有的版权声明（§4a、§4c）。本仓库没有 `NOTICE` 文件，所以 `NOTICE` 条款（§4d）无内容可带。 |
+| 保留协议与版权声明 | 分发副本时带上 `LICENSE` 文件，并保留已有的版权声明（§4a、§4c）。随分发物附上本仓库 `NOTICE` 中适用的声明（§4d）。 |
 | 声明你的改动 | 你修改过的文件必须显著标注被改动过（§4b）。 |
 | 不含商标授权 | 协议授予的是著作权和专利权，不包括用项目名称或 Logo 为你的产品背书的权利（§6）。 |
 | 专利授权是有条件的 | Apache-2.0 给了你专利许可（§3），如果你发起专利诉讼主张本软件侵权，该许可即终止（§3 末句）。 |
@@ -412,11 +412,7 @@ docker manifest inspect timescale/timescaledb-ha:pg17 | grep architecture
 
 ### v4 和 v5 之间变了什么？
 
-v5 是从空分支起步的重写，与 V4 没有共用代码。直接克隆仓库拿到的就是它：
-
-```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-```
+上游 v5 是从空分支开始重写的。DTK 基于这一版本二开，本项目的安装方式见[快速开始](./01-quickstart.md)。
 
 | | V4 | v5 |
 | --- | --- | --- |
@@ -427,12 +423,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 | Web 界面 | PyWebIO | React 控制台 |
 | 其它入口 | REST | REST、MCP、CLI |
 | 存储 | 无，结果是临时的 | 内容归档、计数快照、媒体下载、合集、关注列表 |
-| 部署 | `pip install -r requirements.txt`、`python3 start.py` | `docker compose -p dtk -f docker/compose.yml up -d` |
-
-用维护者自己的说法，重写的理由是：V4 的问题从来不是功能少，而是接口会**悄悄死掉
-而没人知道**。v5 把可观测和自愈排在功能前面，而那些明确不做的事同样是它的一部分——
-不做 AI 功能、不做任何形式的计费或多租户、不引入 Kafka/Elasticsearch/MinIO/k8s、
-不通过服务器中转视频流量。
+| 部署 | `pip install -r requirements.txt`、`python3 start.py` | `docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait` |
 
 如果你要再分发，还有一个差别很重要：v5 的签名实现是为本项目、从平台自己的产物逆向
 出来的，正是为了让整棵树在 Apache-2.0 下干净。V4 的 A-Bogus 模块是一份 GPL-3.0 代码
@@ -446,7 +437,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 
 ### 有托管版吗？
 
-本项目没有。没有托管的 v5，没有免费额度，也没有可以在这里购买的 API key——这套软件
+本项目没有。没有托管的 DTK 实例，没有免费额度，也没有可以在这里购买的 API key——这套软件
 就是为跑在你自己控制的机器上而设计的，而那也是你的 `DTK_SECRET_KEY`、你的身份和你的
 代理唯一该待的地方。
 
@@ -454,16 +445,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 
 ### 怎么获得支持？
 
-两条路径，建议按这个顺序：
-
-1. **[GitHub issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues)**——
-   公开、自带历史记录，任何遇到过同样问题的人都能回答。
-2. **给作者发邮件**——只会进到一个人的收件箱。地址在控制台的"关于"页和仓库里。
-   通过邮件寄来的问题，大多数在 issue 区会更快得到答案。
-
-在此之前，请先按[故障排查](./14-troubleshooting.md)走一遍。"我部署好了但拿不到
-数据"这类反馈里，很大一部分原因是代理、Cookie 罐、签名路径或网络——正好是诊断已经
-替你看过的那四个地方。
+有仓库访问权限时，可在 [GitHub Issues](https://github.com/LetTTGACO/dtk/issues) 提交问题。请先阅读[故障排查](./14-troubleshooting.md)，并附上相关诊断结果。
 
 ### 报告问题时该附上什么？
 
@@ -567,7 +549,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 | **API key** | 脚本或 agent 在 `X-API-Key` 或 `Authorization: Bearer` 里发送的凭据。创建时只显示一次，库里只存前缀和 SHA-256 摘要。可以带自己的每分钟限流值，否则套用 `api.default_rate_limit_per_min`（120）。 |
 | **限流（rate limit）** | 防滥用手段，与计量和收费无关。它唯一的目的是不让一个跑飞的脚本把身份池抽干。 |
 | **初始化令牌（setup token）** | 全新实例在 API 日志里打印的一次性令牌，用来创建第一个管理员。它在 Redis 里存活 24 小时，能扛住 4 次失败尝试——第 5 次就会把它删掉；一旦有账号存在，`/setup` 就永久关闭。 |
-| **MCP** | Model Context Protocol，AI 客户端（Claude Code、Claude Desktop、Codex CLI 等）发现并调用工具的协议。本实例在 API 进程内于 `/mcp/` 提供服务，共 10 个工具，其中 `download_media` 和 `transcribe_video` 会写入本实例、需要写权限；没有任何工具会碰到凭据。见 [MCP 与 AI 客户端](./12-mcp.md)。 |
+| **MCP** | Model Context Protocol，供 AI 客户端发现和调用工具的协议。DTK 用一把 API Key 接入 `/mcp/`，共提供 13 个工具，其中 `download_media` 和 `transcribe_video` 各需要写权限。见 [MCP 与 AI 客户端](./12-mcp.md)。 |
 | **`explain`** | 抓取时的一个选项，把请求原样交还给你——签名后的 URL、请求头和 Cookie 罐。它返回的是凭据，所以需要 `operator` 角色外加 `admin` 或 `identity:manage` 权限（控制台会话只受角色限制），并且会被审计。 |
 | **诊断（Diagnose）** | 控制台里的六步自检（组件、外网出口、代理、身份池、签名、冒烟抓取），命令行是 `dtk diagnose`。它的报告在生成时就已脱敏，所以贴到 issue 里是安全的。 |
 

@@ -1143,7 +1143,7 @@ DOCUMENTS = REPO / "documents"
 #: context is still attributable, it is the only route between a page and its
 #: translation, and it links back to the index so no page is a dead end.
 DOC_CRUMB = (
-    "> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)**"
+    "> **[DTK](https://github.com/LetTTGACO/dtk)**"
 )
 
 #: Markdown link to a sibling `.md`, ignoring any `#anchor`.

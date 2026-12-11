@@ -1,5 +1,5 @@
 name: 🐞 程序缺陷（中文）
-description: v5 的某个行为和预期不符
+description: DTK 的某个行为和预期不符
 title: "[Bug] "
 labels: ["type: bug", "status: triage"]
 body:
@@ -10,15 +10,13 @@ body:
 
         - **不要粘贴任何凭据。** `DTK_SECRET_KEY`、数据库口令、Redis 口令、API Key、平台 Cookie、
           带账号密码的代理地址——贴出来就是公开了。粘之前先替换掉。
-        - **v4 已经停止维护。** v4 的代码在 [`v4` 分支](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/tree/v4)，
-          只接受安全问题。这个模板是给 v5 的。
 
   - type: checkboxes
     id: preflight
     attributes:
       label: 提交之前
       options:
-        - label: 我读过[故障排查](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/zh/14-troubleshooting.md)，里面没有这个问题的答案
+        - label: 我读过[故障排查](https://github.com/LetTTGACO/dtk/blob/main/documents/zh/14-troubleshooting.md)，里面没有这个问题的答案
           required: true
         - label: 我搜过已有的 issue（含已关闭的），没有重复
           required: true

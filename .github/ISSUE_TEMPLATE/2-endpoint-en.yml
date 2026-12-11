@@ -14,7 +14,7 @@ body:
 
         Check one thing first: **is every endpoint failing, or only this one?** If it is all of them,
         the pool is usually empty or rate-limited, and
-        [Troubleshooting](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/14-troubleshooting.md)
+        [Troubleshooting](https://github.com/LetTTGACO/dtk/blob/main/documents/en/14-troubleshooting.md)
         has a section on it.
 
   - type: checkboxes

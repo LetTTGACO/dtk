@@ -1,179 +1,15 @@
-<div align="center">
-<a href="https://douyin.wtf/" alt="logo"><img src="./logo/logo.svg" width="120" alt="Douyin_TikTok_Download_API"/></a>
-</div>
-<h1 align="center">Douyin_TikTok_Download_API</h1>
+# DTK
 
-<div align="center">
+[简体中文](./README.zh-CN.md) · [Quick start](#quick-start-with-docker-compose) · [Documentation](./documents/README.md) · [GitHub Issues](https://github.com/LetTTGACO/dtk/issues)
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+DTK is a self-hosted data API and Web console for Douyin, TikTok and Bilibili. It stores collected data and downloaded media on your own machine and exposes them through REST and MCP.
 
-🚀 A self-hosted data API for [Douyin](https://www.douyin.com), [TikTok](https://www.tiktok.com) and [Bilibili](https://www.bilibili.com). One `docker compose up`, an identity pool that maintains itself, and a REST API, MCP server and web console on top.
+## Features in this fork
 
-Open source, free, and it runs on your own machine — no signup, no quota, nobody else in the path. It fetches posts, authors and comments, sounds, hashtags, live rooms, trending boards and search results, downloads video and image albums **without a watermark** (it picks the clean stream the platform already publishes rather than stripping anything), and keeps what it collects in your own PostgreSQL. A video it has downloaded can be turned into text on the same machine, offline, and an AI agent can drive all of it over MCP.
+- Subscribe to supported collections. Choose whether to monitor new items, download them, or download and transcribe videos. A successful Douyin article download keeps the original text in Markdown. [Collections and notifications](./documents/en/08-downloads-and-library.md#collection-notifications-and-reading-saved-material)
+- Transcribe videos locally with SenseVoiceSmall, then read the transcript and frames using a durable video task ID. [Transcription guide](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text)
 
-[![GitHub license](https://img.shields.io/github/license/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square)](LICENSE)
-[![Release Version](https://img.shields.io/github/v/release/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/releases/latest)
-[![GitHub Star](https://img.shields.io/github/stars/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/forks)
-[![GitHub issues](https://img.shields.io/github/issues/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues)
-<br>
-[![CI](https://img.shields.io/github/actions/workflow/status/Evil0ctal/Douyin_TikTok_Download_API/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/actions/workflows/ci.yml)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/Evil0ctal/Douyin_TikTok_Download_API/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/actions/workflows/codeql.yml)
-[![Last commit](https://img.shields.io/github/last-commit/Evil0ctal/Douyin_TikTok_Download_API?style=flat-square&label=last%20commit)](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/commits/main)
-<br>
-[![Website](https://img.shields.io/badge/docs-douyin.wtf-2f6feb?style=flat-square&logo=readthedocs&logoColor=white)](https://douyin.wtf)
-[![Live demo](https://img.shields.io/badge/demo-demo.douyin.wtf-22c55e?style=flat-square&logo=rocket&logoColor=white)](https://demo.douyin.wtf)
-[![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](./pyproject.toml)
-[![MCP](https://img.shields.io/badge/MCP-ready-8A63D2?style=flat-square)](./documents/en/12-mcp.md)
-[![Docker Pulls](https://img.shields.io/docker/pulls/evil0ctal/douyin_tiktok_download_api?style=flat-square&logo=docker&color=2496ed)](https://hub.docker.com/r/evil0ctal/douyin_tiktok_download_api)
-[![Docker Image Size](https://img.shields.io/docker/image-size/evil0ctal/douyin_tiktok_download_api/latest?style=flat-square&logo=docker&color=2496ed)](https://hub.docker.com/r/evil0ctal/douyin_tiktok_download_api/tags)
-
-</div>
-
-## 🧩 REER — a forum for reverse engineering
-
-<div align="center">
-    <a href="https://reer.dev" target="_blank" rel="noopener">
-        <img src="./logo/reer.png" width="88" alt="REER">
-    </a>
-    <h3><a href="https://reer.dev" target="_blank" rel="noopener"><b>reer.dev</b></a></h3>
-</div>
-
-Somewhere to put what you work out. This project exists because people wrote down
-how a signature was built; the forum is for the next round of that — signatures,
-protocols, packers, anything taken apart.
-
-Free, no advertising, and close to no rules beyond the obvious. Bilingual, English
-and Chinese. Register and post; nothing is gated.
-
-## 🎬 What it looks like
-
-<div align="center">
-    <img src="./screenshots/console-en.gif" width="900" alt="The DTK console: overview, identities, scheduler, playground, library, downloads, API docs and MCP"/>
-</div>
-
-One real call: paste a link, send it, get the normalised result back. The identity pool, the
-scheduler and the API reference it passed through on the way are all in the same console.
-The interface follows the browser's language, and both are written by hand rather than
-machine-translated. [中文界面](./screenshots/console-zh.gif)
-
-### Try it without installing anything
-
-**<https://demo.douyin.wtf>** is a live instance, open to everyone. Sign in — the login page
-fills the demo account in for you — and use the console: the playground, the scheduler,
-the library, the API reference. The same account comes with an API key you can call the
-scraping endpoints with, shown in plaintext on the API keys page.
-
-It is read-only. Demo requests are not written to the request log or the archive, so the
-database of a public instance cannot be filled by strangers, and switching demo mode off
-ends every demo session and kills the key immediately.
-
-**Rate limit: 30 requests per 10 seconds.** Go over it and you are cooled down for 10
-seconds, during which every request is refused. It is a shared instance, and the identity
-pool behind it is the ceiling for everybody using it at once.
-
-What the demo is for is deciding whether to run your own. It is not a service to build
-on — it can go down, be reset, or be switched off, and none of that will be announced.
-
-## 🚀 v4 vs v5
-
-v5 is a rewrite. It started from an empty branch and inherits no v4 code.
-
-v4's real problem was never a shortage of features — it was that **the API would die
-quietly and nobody would know**. A cookie expires, a signature algorithm changes, an
-endpoint gets rate-limited, and you find out when someone files an issue. v5 puts
-"you can see it" and "it heals itself" ahead of features.
-
-| | v4 | v5 |
-|---|---|---|
-| Where identities come from | You copy cookies out of a browser into `config.yaml` | A headless browser mints guest identities, and the pool tops itself up when usable ones run low |
-| How requests go out | Straight out, as they arrive | Health tiers, quantised LRU rotation, one in-flight lock per identity, a token bucket per (identity, endpoint), a circuit breaker per endpoint |
-| When something breaks | You wait for a bug report | One structured record per request, live health for every identity and endpoint, visible in the console |
-| Call style | Synchronous — send and wait | Asynchronous by default (`202` + `task_id`); add `?wait=` to go back to synchronous |
-| What is kept | Nothing; parsed and discarded | PostgreSQL + Redis. Everything parsed is archived, so a post deleted upstream is still here |
-| Access control | None; anyone can call it | API keys with scopes and roles, managed in the console |
-| Interface | A single PyWebIO page | A React console: identity pool, scheduler, library, downloads, logs, diagnostics |
-| Ways in | REST | REST, MCP and a CLI, all over the same service layer |
-| Signing | X-Bogus, A_Bogus | a_bogus, X-Bogus, X-Gnarly, X-Dynosaur and Bilibili's WBI in pure Python, with a browser fallback |
-| Deployment | `pip install -r requirements.txt` + `python start.py` | `docker compose up`, three images |
-| Platforms | Douyin, TikTok, Bilibili | Douyin, TikTok, Bilibili |
-
-Bilibili was the one thing that went backwards in 5.0, because it shares neither the
-signing nor the identity machinery with Douyin and TikTok. It is back in 5.1.6, with
-the two pieces of its own that needed writing: its WBI signature in pure Python, and
-guest identities minted over plain HTTP, so a Bilibili pool needs no browser container.
-
-### Still on v4?
-
-v4's code stays on the [`v4` branch](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/tree/v4),
-the image is still published, and one command brings it up:
-
-```bash
-docker run -d --name dtk-v4 --restart unless-stopped \
-  -p 8080:80 evil0ctal/douyin_tiktok_download_api:V4.1.2
-```
-
-Then open <http://localhost:8080>; the API reference is at `/docs`. Port 8080 is
-deliberate — v5 binds 8000, so the two versions can run side by side on one machine.
-
-**Replace the Douyin cookie before you use it.** v4 has no identity pool, and the cookie
-baked into the image expired long ago, so Douyin endpoints answer `400` until you put
-your own in:
-
-```bash
-docker cp dtk-v4:/app/crawlers/douyin/web/config.yaml ./douyin-web.yaml
-# replace the Cookie line with one from your browser, then save
-docker rm -f dtk-v4
-docker run -d --name dtk-v4 --restart unless-stopped -p 8080:80 \
-  -v "$PWD/douyin-web.yaml:/app/crawlers/douyin/web/config.yaml" \
-  evil0ctal/douyin_tiktok_download_api:V4.1.2
-```
-
-TikTok's two config files are at `/app/crawlers/tiktok/web/config.yaml` and
-`/app/crawlers/tiktok/app/config.yaml`, and are mounted the same way.
-
-To keep it under Compose instead, one file is enough — with `douyin-web.yaml` already
-copied out next to it, or Docker will create a *directory* under that name and the app
-will fail to read its config:
-
-```yaml
-# compose.yml
-services:
-  app:
-    image: evil0ctal/douyin_tiktok_download_api:V4.1.2
-    container_name: dtk-v4
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-    environment:
-      TZ: Asia/Shanghai
-    volumes:
-      - ./douyin-web.yaml:/app/crawlers/douyin/web/config.yaml
-```
-
-```bash
-docker rm -f dtk-v4   # the container from the run above holds the name
-docker compose -p dtk-v4 up -d
-```
-
-`main` is v5 now and `latest` is the newest v5 release — it moves when a release is cut, never
-on a push to `main` — so **pin the tag to stay on v4**. `V4.1.2` is the last v4 release; the
-branch merged a few PRs after it (Bilibili downloads, cookie hot-reload), and that code is
-published under the commit tag `5be4838`.
-
-There is no guided installer for v4 — the script in Quick start below installs v5. What
-is above is all v4 gets: the branch still takes PRs, but nothing new is built on it, and
-a fresh install should start on v5.
-
-### Building this together
-
-There are a few group chats around my open-source projects. If you want to work
-on this one, or just talk shop, add me on WeChat at **`Evil0ctal`** with the note
-**github 交流** and I will add you.
-
-The groups are for learning from each other. **No advertising and nothing
-illegal** — they are for making friends and talking about the work.
-
+This fork is based on [Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API) by Evil0ctal and contributors. See [NOTICE](./NOTICE).
 
 ## 📦 What it can fetch
 
@@ -225,10 +61,7 @@ are built in; none of them needs another service.
 
 ## 🤖 Let an AI agent use it: MCP
 
-Point Claude Code, Claude Desktop, Codex CLI, Cherry Studio or any other MCP client at `/mcp` on
-your own instance, and the agent can read posts, authors and comments, store a post's media and
-transcribe it. It goes through the same service layer, identity pool and scheduler as the REST API,
-and an API key's scopes bound what it may do.
+With the default Docker Compose deployment, connect Claude Code, Claude Desktop, Codex CLI, Cherry Studio or another MCP client to `/mcp/` using one DTK API key. The key's scopes determine which of the 13 tools it can call. Enable the downloader and transcriber profiles to run those jobs.
 
 ```bash
 claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
@@ -238,18 +71,20 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 | Tool | What it does |
 |---|---|
 | `parse_url` | Fetch whatever a link points at — a post, an author, a short link, pasted share text |
-| `get_video` · `get_user` | One post, or one author profile, by id |
+| `get_video` | Read a post and get a temporary link for saved media with `media:read` |
+| `get_user` | Read an author's profile |
 | `list_user_posts` · `list_comments` | An author's posts or a post's comments, a page at a time |
 | `get_content_history` | The recorded counter history of a post or an author, from the local database |
 | `pool_status` | Identity-pool and endpoint health, so an agent can tell "try later" from "broken" |
-| `download_media` | Store a post's media on this instance |
-| `transcribe_video` | Turn a stored video into text |
-| `get_task_result` | Collect a result that did not finish within the call |
+| `download_media` | Submit a video or image album for download and get its `task_id` |
+| `transcribe_video` | Start transcription for a saved video |
+| `get_task` | Check or wait for a media task by `task_id`, or collect a background query by `result_id` |
+| `get_transcript` · `get_frames` | Read a timestamped transcript or up to six JPEG frames |
+| `get_article` | Read the original Markdown of a saved Douyin article |
 
-Ten tools, and few on purpose: every extra tool makes an agent worse at picking the right one, so a
-new capability arrives as an argument to an existing tool. Setup for each client, and what every
-tool returns: [MCP and AI agents](./documents/en/12-mcp.md). The console shows the same guide at
-`/mcp-guide`.
+To download and transcribe a video, call `download_media` and use its `task_id` with `get_task` to wait for the download. Call `transcribe_video`, wait for the `transcription` stage with `get_task`, then read the text with `get_transcript`.
+
+See [MCP and AI agents](./documents/en/12-mcp.md) for client setup, tool parameters and required scopes. The console connection guide is at `/mcp-guide`.
 
 ## 🎙 Speech to text, on your own machine
 
@@ -262,9 +97,7 @@ transcriber runs in an isolated container with no external network route.
 - **What you get:** one plain-text transcript per video, exportable as `.txt`
 - **Languages:** Mandarin, Cantonese, English, Japanese and Korean
 
-It is off by default. The guided installer asks, then downloads the ~242 MB of models and checks
-each file against its SHA-256; by hand, see [Preparing the FunASR ONNX models](./documents/en/18-funasr-models.md)
-and [Turning a stored video into text](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text).
+Enable the downloader and transcriber profiles after preparing the model files. See [Preparing the FunASR ONNX models](./documents/en/18-funasr-models.md).
 
 ## 🔗 Which links it accepts
 
@@ -313,17 +146,10 @@ CloakBrowser is pinned to a specific commit. That pin is a security control — 
 
 ## 🗂 Project layout
 
-**First, what `dtk` is.** `Douyin_TikTok_Download_API` is a mouthful, so the code
-says **DTK** instead: **D**ouyin + **T**i**K**Tok. The two platforms, and not the
-download or API halves of the name.
-
-It is the Python package (`src/dtk/`), the command (`dtk --help`), the prefix on
-every environment variable (`DTK_SECRET_KEY` and friends), the Compose project
-name (`-p dtk`), and the three letters in the console's title bar. Where you see
-`dtk`, it means `Douyin_TikTok_Download_API`.
+The `dtk` package and CLI live in `src/dtk/`. Compose uses the project name `dtk`, and application environment variables use the `DTK_` prefix.
 
 ```
-Douyin_TikTok_Download_API/
+dtk/
 ├── src/dtk/                the service; all of it lives here
 │   ├── api/                FastAPI routes, auth, OpenAPI localisation
 │   ├── platforms/          Douyin, TikTok and Bilibili adapters: endpoints, params, parsers
@@ -361,45 +187,14 @@ Douyin_TikTok_Download_API/
 └── Makefile
 ```
 
-## ⚡️ Quick start: self-host it with Docker
+## Quick start with Docker Compose
 
-If you would rather not think about it, the guided script asks a few questions and
-brings the stack up — it works out your distribution, checks for Docker, and
-scales the resource limits to the machine:
+Install Docker with Compose and make sure your GitHub account can access the repository. Run these commands in a fresh checkout.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Evil0ctal/Douyin_TikTok_Download_API/main/install/install.sh -o install.sh
-less install.sh    # reading it first is a good habit
-bash install.sh
-```
-
-**Afterwards the same script is the operations tool.** Run it again and it finds the install and opens a menu: status, upgrade (compared against the latest GitHub release), passwords, an extra administrator, backup and restore, runtime settings, disk cleanup, stop or uninstall. `--manage` goes straight there.
-
-Details in [install/README.md](./install/README.md). The manual route follows.
-
-There are two ways to install this; below is the recommended one. For the by-hand route, see
-[Without Docker](#without-docker).
-
-| How | Who for | Full steps |
-|---|---|---|
-| **Docker Compose** (recommended) | Almost everyone, production included | [Installation · First install](./documents/en/02-installation.md#first-install) |
-| By hand | Docker is not an option, or you are changing the code | [For development](./documents/en/02-installation.md#running-without-docker) · [On bare metal](./documents/en/02-installation.md#a-production-install-without-docker) |
-
-> **Installing from mainland China?** Switch your mirrors before you start, or the pull will
-> most likely time out:
-> [Network preparation in mainland China](./documents/en/02-installation.md#network-preparation-in-mainland-china).
-
-You need Docker and Docker Compose. Start by cloning the repository — the compose file,
-the Dockerfiles and the migrations all live in it, and the default branch is v5:
-
-```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
-```
-
-Nothing in the repository ships a default password or key, so write `.env` next:
-
-```bash
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -409,76 +204,13 @@ REDIS_PASSWORD=${REDIS_PASSWORD}
 DTK_DATABASE_URL=postgresql+asyncpg://dtk:${POSTGRES_PASSWORD}@postgres:5432/dtk
 DTK_REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
 EOF
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml logs api
 ```
 
-```bash
-docker compose -p dtk -f docker/compose.yml up -d
-docker compose -p dtk -f docker/compose.yml logs api   # prints the setup token
-```
+Open the setup link in the API log and create the first administrator. The console listens on `127.0.0.1:8000` by default. The first build downloads the base images and installs the project's dependencies.
 
-Open <http://127.0.0.1:8000> and use the token from the log to create the first
-administrator.
-
-That starts no browser container, and without it (`--profile browser`, see
-[the optional profiles](./documents/en/02-installation.md#the-optional-profiles)) Douyin and
-TikTok identities can only be imported, not minted: both hand a visitor its cookies from inside
-their page scripts. Bilibili guests are minted over plain HTTP either way.
-
-### Where the image comes from
-
-By default it is built locally: the first `up` compiles the application image from the
-Dockerfile in this repository, which takes a few minutes. To skip that, point compose at
-the published image instead, in the same `.env`:
-
-```bash
-cat >> .env <<'EOF'
-DTK_IMAGE=evil0ctal/douyin_tiktok_download_api
-DTK_IMAGE_TAG=latest
-EOF
-export COMPOSE_ENV_FILES=.env
-docker compose -p dtk -f docker/compose.yml pull
-docker compose -p dtk -f docker/compose.yml up -d
-```
-
-These two are read by compose itself rather than by the containers, and compose looks for
-them in `docker/.env` unless `COMPOSE_ENV_FILES` says otherwise. Without the export it
-finds nothing, falls back to the local names and quietly builds from source again, so it
-belongs in every shell you run compose from. The script's `dtkctl` carries it for you.
-
-`latest` is the newest release and moves only when one is cut, so updating later needs
-nothing edited here. The `pull` is not optional: these services declare both `image` and
-`build`, so compose builds from the local Dockerfile whenever the image is not already on
-the machine rather than reaching for a registry.
-
-Images are published for `linux/amd64` and `linux/arm64`, so Apple Silicon and a
-Raspberry Pi both run natively. The browser container is not published: it installs
-CloakBrowser from a pinned commit, and that pin is a security control that should be
-yours to choose, so it stays a local build.
-
-### Without Docker
-
-Supported, and it is how the project itself is developed. You provide PostgreSQL 17 (**with the
-TimescaleDB extension** — a plain `postgres:17` will not do), Redis 8, Python 3.12 and uv, plus
-Node 22 if you build the console. Two sets of steps:
-
-- [Running without Docker](./documents/en/02-installation.md#running-without-docker) — for
-  development; Postgres and Redis still come from containers
-- [A production install without Docker](./documents/en/02-installation.md#a-production-install-without-docker)
-  — all of it by hand, systemd units included, verified on a clean Ubuntu 24.04
-
-What the containers were doing for you — a non-root user, memory and CPU ceilings, a read-only root
-filesystem, process supervision — you put back yourself. That section lists them one by one.
-
-### Where to look next
-
-| What you want to do | Where |
-|---|---|
-| Size a machine, change the container limits | [Three sizes](./documents/en/02-installation.md#three-sizes) · [Changing the limits](./documents/en/02-installation.md#changing-the-limits) |
-| Turn on the browser container, the downloader or the transcriber sidecar | [The optional profiles](./documents/en/02-installation.md#the-optional-profiles) |
-| Put TLS and a reverse proxy in front | [Behind a reverse proxy](./documents/en/02-installation.md#behind-a-reverse-proxy) |
-| Understand how the environment is actually read | [Environment variables](./documents/en/02-installation.md#environment-variables) |
-| Confirm an install is genuinely healthy | [Verifying an install](./documents/en/02-installation.md#verifying-an-install) |
-| Read the compose file line by line | [docker/README.md](./docker/README.md) |
+See the [full quick start](./documents/en/01-quickstart.md) for your first API call and the [optional profiles](./documents/en/02-installation.md#the-optional-profiles) to enable browser-backed identities, media downloads or local transcription.
 
 ## 🖥 What you get: console, REST API, MCP and CLI
 
@@ -488,7 +220,7 @@ filesystem, process supervision — you put back yourself. That section lists th
 | API reference | `/docs` | Swagger UI inside the console, English and Chinese |
 | Bare reference | `/swagger`, `/redoc` | No login required |
 | REST API | `/api/v1/...` | 128 operations |
-| MCP | `/mcp` | Shares the service layer with REST; client setup at `/mcp-guide` in the console |
+| Built-in MCP | `/mcp/` | Shares the service layer with REST. Client setup is at `/mcp-guide` in the console |
 | CLI | `dtk --help` | Same |
 
 The main capabilities:
@@ -501,69 +233,20 @@ The main capabilities:
 - **Watch** an author or a post and re-collect it on a timer
 - **iOS Shortcut** support at `/api/v1/ios/shortcut`
 
-## 🔄 Updating to a new release
+## Upgrade from source
 
-If you installed with the script, it is one command in the install directory:
-
-```bash
-cd /opt/dtk           # or ~/dtk - wherever you installed it
-./dtkctl upgrade      # the latest release; ./dtkctl upgrade 5.1.6 for a given one
-```
-
-It moves the checkout to the release's tag, pulls the new images (or rebuilds them, on an
-install built from source), rebuilds the browser image, takes a backup, migrates, and only
-then writes the version it moved to into `.env` and restarts. Anything that fails before the
-restart puts the checkout and `.env` back, and the old version keeps running. There is
-nothing to edit by hand. An install from before
-5.1.6 does not have `upgrade` yet; there, once, run `git pull && bash install/install.sh
---upgrade` in the same directory, and from then on it is `./dtkctl upgrade`. Running
-`bash install.sh --manage` and picking 2 does the same from the menu.
-
-By hand it is:
+Back up the instance first. From the existing DTK checkout, update your branch and rebuild with the same Compose project name and profiles.
 
 ```bash
-cd /opt/dtk && git pull
-export COMPOSE_ENV_FILES=.env
-
-# Running the published images (recommended). Name the services you run:
-# add downloader and transcriber if you enabled them, with the same --profile flags.
-docker compose -p dtk -f docker/compose.yml pull api worker
-docker compose -p dtk -f docker/compose.yml build browser-rpc   # only with --profile browser
-docker compose -p dtk -f docker/compose.yml run --rm migrate
-docker compose -p dtk -f docker/compose.yml up -d
+git pull --ff-only
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
 ```
 
-With `DTK_IMAGE_TAG=latest` there is nothing to change first. A pinned version or
-`sha-` build is the one thing a pin costs: move it in `.env` before you pull, which is
-the step the script does for you. A checkout the script made sits on a release tag, where
-`git pull` has no branch to pull: there, use
-`git fetch origin tag v5.1.7 && git checkout --detach v5.1.7`.
-Building locally instead? Swap `pull` for `build`.
-`migrate` runs on every start and Alembic is idempotent, so running it separately is
-only about getting the schema up before the containers switch over.
-
-**Your data stays put.** The named volumes (`postgres-data`, `redis-data`,
-`media-data`) survive a rebuild, so the identity pool, the archive, the settings
-and the API keys are all where you left them.
-
-The browser image is built from this checkout, never pulled, so rebuild it on every
-update: under a tag that stays the same - `latest`, or a local build's `dev` - the old
-one keeps running the old code. Cached layers keep it short.
-
-To go back, `./dtkctl upgrade 5.1.5` with the script, or set `DTK_IMAGE_TAG` to the
-previous version or `sha-` by hand and `up -d` again. Migrations have no automatic
-downgrade, so the script refuses, before pulling anything, a release that lacks the
-database's latest migration; past one, the way back is a new install of the old version
-with a backup taken on it restored. Back the database up before upgrading — the script
-does — which is the only rollback that always works.
-
+See [Upgrading safely](./documents/en/10-operations.md#upgrading-safely) for backup, post-upgrade checks and rollback.
 
 ## 📖 Documentation
 
-**Read it online at [douyin.wtf](https://douyin.wtf)** — the same 18 pages, rendered,
-searchable and in both languages. The markdown source is in
-[`documents/`](./documents/README.md) and is what the site is built from, so the two
-never disagree.
+The [documentation index](./documents/README.md) lists the English and Chinese guides in this repository.
 
 **New here:**
 [Quick start](./documents/en/01-quickstart.md) ·
@@ -593,35 +276,15 @@ languages.
 **Reading this with an LLM?** [`llms.txt`](./llms.txt) is the whole documentation set
 as one annotated index, in the [llmstxt.org](https://llmstxt.org) format.
 
-## 📮 Contact
+## Contact
 
-| | |
-|---|---|
-| Issues | [GitHub Issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues) — public, keeps its history, and anyone who has hit the same thing can answer |
-| Email | `Evil0ctal1985@gmail.com` — reaches one person; best for anything that does not belong in public |
-| Author | [@Evil0ctal](https://github.com/Evil0ctal) |
+Open a [GitHub issue](https://github.com/LetTTGACO/dtk/issues) if you have access to the repository. For a security issue, follow the [security policy](./SECURITY.md).
 
-Before asking, read [Troubleshooting](./documents/en/14-troubleshooting.md) and include
-the output of the Diagnose page or `dtk diagnose`. It answers most of what a maintainer
-would otherwise have to ask you.
-
-## ⭐️ Star history
-
-[![Star History Chart](https://api.star-history.com/svg?repos=Evil0ctal/Douyin_TikTok_Download_API&type=Timeline)](https://star-history.com/#Evil0ctal/Douyin_TikTok_Download_API&Timeline)
-
-> Started 2021/11/06 · GitHub [@Evil0ctal](https://github.com/Evil0ctal)
+Read [Troubleshooting](./documents/en/14-troubleshooting.md) first and include the diagnostic report from the console or `dtk diagnose`.
 
 ## 📄 Licence
 
-[Apache License 2.0](./LICENSE).
-
-You may use, modify and distribute this project, **including commercially and inside
-closed-source products**. The grant is irrevocable. In return the licence asks you to:
-
-- Keep the licence text and the [NOTICE](./NOTICE) file, which carries the copyright
-  notice, with any copy you distribute
-- State what you changed, in files you modified
-- Accept that it comes with no warranty
+DTK is licensed under [Apache License 2.0](./LICENSE). When distributing it, include the licence and the applicable [copyright and attribution notices](./NOTICE), and mark the files you modified. The software is provided as is, without warranties.
 
 ### What you are responsible for
 

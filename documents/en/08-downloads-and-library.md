@@ -1,6 +1,6 @@
 # Downloads, library and watchlist
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/08-downloads-and-library.md)
@@ -278,7 +278,7 @@ SenseVoiceSmall supports Mandarin, Cantonese, English, Japanese and Korean. DTK 
 | --- | --- |
 | Console | **Downloads** → open a finished download → **Transcribe video**; or **Library** → open a saved video post → **Transcribe video** |
 | REST | `POST /api/v1/transcriptions` with `{"download_id": "<uuid>"}`; add `?wait=30` to hold the connection until it finishes |
-| MCP | `transcribe_video(download_id)` — from a link, the chain is `parse_url → download_media → transcribe_video` |
+| MCP | Submit with `download_media`, wait with `get_task`, then pass the same `task_id` to `transcribe_video`. See the [MCP workflow](./12-mcp.md#reading-a-result). |
 
 The download has to be finished and its video still on disk. One the size ceiling evicted is refused with a message saying so: download it again, then transcribe.
 

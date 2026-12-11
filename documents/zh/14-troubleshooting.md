@@ -1,6 +1,6 @@
 # 故障排查
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/14-troubleshooting.md)
 
@@ -943,7 +943,7 @@ docker compose -p dtk -f docker/compose.yml --profile downloader images download
 docker compose -p dtk -f docker/compose.yml exec api dtk --version
 ```
 
-**修复。** 按[安全地升级](./10-operations.md#安全地升级)把下载器和整套栈一起升级——用已发布镜像的随其他镜像一起拉取，从源码构建的用 `build downloader` 重新构建——然后在 `/downloads` 上这条下载的行里点**重试**。
+**修复。** 按[安全地升级](./10-operations.md#安全地升级)从同一份代码重建下载器和其余服务，然后在 `/downloads` 里重试该下载。
 
 ### 文件本来在，现在没了
 
@@ -1054,15 +1054,15 @@ docker compose -p dtk -f docker/compose.yml exec api dtk proxy test '<proxy-id>'
 
 ## MCP 客户端连不上
 
-MCP 服务器挂在 API 进程的 `/mcp` 上（streamable-http），也可以用 stdio 方式运行。
+通过 streamable HTTP 接入 `/mcp/`，使用一把 DTK API Key。
 
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
 | `GET /mcp` 返回 404 或跳转异常 | Mount 只匹配它**下面**的路径 | 端点是 `/mcp/`。裸路径会返回 `307` 跳到它并保留方法和 body，多数客户端会跟随——但请直接配 `/mcp/` |
 | `401 UNAUTHENTICATED` | 没带 API 密钥，或密钥被拒绝 | 发 `Authorization: Bearer <key>` 或 `X-API-Key: <key>`。**控制台会话 cookie 在这里永远不被接受**——cookie 是给浏览器用的，接受它会让任何能从那个浏览器里发请求的东西都能碰到 MCP 端点 |
 | `401` 且提示 *this endpoint accepts API keys only* | 你用的是控制台会话 | 在 `/api-keys` 铸一个 API 密钥 |
-| 连接时 `403 FORBIDDEN_SCOPE` | 密钥完全没有任何平台读取 scope | 给它 `douyin:read`、`tiktok:read` 或 `bilibili:read` |
-| 某次工具调用 `403 FORBIDDEN_SCOPE` | 密钥能读一个平台，而这次调用点的是别的平台 | 传输层只能检查密钥能读*某个*平台；具体平台在 JSON-RPC body 里，所以按调用再检查一次。与 REST 同一套规则，这是刻意的 |
+| 连接时 `403 FORBIDDEN_SCOPE` | Key 没有 MCP 接受的权限 | 按用途授予平台读取、媒体、转录或归档权限 |
+| 某次工具调用 `403 FORBIDDEN_SCOPE` | Key 缺少该工具对应的权限或角色 | 对照[权限表](./12-mcp.md#作用于代理的权限范围)检查 |
 | `429 RATE_LIMITED` | 与 REST 同一套防滥用限额 | 见[被限流](#被限流) |
 | api 扩容之后会话断掉 | 会话默认是无状态的，好让 API 水平扩展 | 无需处理；钉住会话的话，第二个进程一起来就会坏 |
 
@@ -1076,7 +1076,7 @@ python -m dtk.mcp
 
 它自己管理数据库、Redis 和配置的生命周期，所以需要与容器同样的那套 `DTK_*` 环境变量。注意在 stdio 模式下 stdout **就是** JSON-RPC 通道——日志在任何东西写日志之前就被移到了 stderr，往 stdout 里多写一行就会把流搞坏。
 
-**工具集是十个，并且保持很少。** 每多一个工具，代理选对工具的准确率都会有可测量的下降；`download_media` 和 `transcribe_video` 是仅有的两个会改变本实例的工具，各自需要单独的写权限。这里在结构上就没有身份、cookie 或代理相关的工具——见 [MCP 与 AI 客户端](./12-mcp.md)。
+13 个工具及所需权限见 [MCP 与 AI 客户端](./12-mcp.md)。
 
 ---
 

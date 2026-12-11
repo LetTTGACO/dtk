@@ -1,6 +1,6 @@
 # Security
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/15-security.md)
@@ -534,7 +534,7 @@ task that queues, runs and dies.
 Reading a task back costs what starting it cost, in both halves. A task id is
 not a secret — the request log shows one on every row to anyone who may read the
 log — so `GET /api/v1/tasks/{task_id}`, its event stream, cancelling it and
-MCP's `get_task_result` check the scope **and** the role. A pinned task's result
+MCP's `get_task` check the scope **and** the role. A pinned task's result
 is that session's private view (bookmarks, likes, private folders), so it needs
 what pinning needs. A maintenance task needs the role of the route that starts
 it: operator for identity, proxy, self-check and notification jobs, admin for

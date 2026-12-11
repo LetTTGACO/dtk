@@ -1,6 +1,6 @@
 # Installation and deployment
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/02-installation.md)
@@ -13,33 +13,14 @@ front of the API, upgrade without losing data, and run the whole thing without D
 If you only want the shortest path to a working instance, read [Quick start](./01-quickstart.md)
 first and come back here when something needs changing.
 
-## Which path
+## Deployment paths
 
-There are two ways to install this. Pick one before reading further.
-
-| | Docker Compose | By hand |
-|---|---|---|
-| Who it is for | Almost everyone, production included | Environments where Docker is not an option, or you are changing the code |
-| You install on the host | Docker, and nothing else | PostgreSQL 17 + TimescaleDB, Redis 8, Python 3.12, uv — plus Node 22 if you build the console |
-| Time to a running stack | However long the pull takes | Half an hour and up, half of it on TimescaleDB |
-| Upgrading | `./dtkctl upgrade`, or by hand `git pull`, `pull`, migrate, `up -d` | `git pull`, `uv sync`, migrate, restart the systemd units |
-| Resource ceilings, read-only rootfs, dropped capabilities, non-root user | Already in the compose file | You rebuild them yourself with systemd |
-| When you ask me about a problem | I can reproduce it exactly | Your box is one of a kind and I am guessing |
-| Start reading at | [First install](#first-install) | [Running without Docker](#running-without-docker) for development, [A production install without Docker](#a-production-install-without-docker) for a server |
-
-**Docker is the recommendation**, not because containers are fashionable but because everything this
-stack is fussy about is already pinned in the compose file: the database has to be Postgres 17 with
-the TimescaleDB extension (a plain `postgres:17` image will not do), the browser image pins
-CloakBrowser to one commit, the four services are sequenced by health checks, and every container's
-memory, CPU and PID ceilings and read-only root filesystem are written down. By hand you rebuild all
-of that yourself — [A production install without Docker](#a-production-install-without-docker) lists
-what you are putting back, and it is worth reading before you choose.
+[Build from source with Docker Compose](#first-install) for a normal deployment. Compose starts TimescaleDB and Redis and runs the database migrations before the API and worker. [Running without Docker](#running-without-docker) covers development and environments that require a manual install.
 
 ### Contents
 
 **Before you start**
 
-- [Installing and managing it with the script](#installing-and-managing-it-with-the-script) — the guided install, and the operations menu afterwards
 - [What you need](#what-you-need) — sizing, disk, and the two things to know before pointing this at your own database
 - [What the shipped defaults are written for](#what-the-shipped-defaults-are-written-for) · [Three sizes](#three-sizes) · [Changing the limits](#changing-the-limits) · [When transcription and the browser share a host](#when-transcription-and-the-browser-share-a-host)
 - [Network preparation in mainland China](#network-preparation-in-mainland-china) — switch your mirrors first; without them the install usually dies on the image pull
@@ -180,14 +161,10 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk \
   -f docker/compose.yml -f compose.host.yml --profile browser up -d
 ```
 
-Three arguments, none of them optional, all of them easy to forget — which is
-what a wrapper is for. (The [guided script](#installing-and-managing-it-with-the-script)
-writes this file, and the `compose.host.yml` above it, with the numbers worked
-out for your machine. What follows is what it does, and how to write it
-yourself.)
+Save those options in a local wrapper if you use this overlay regularly.
 
 ```bash
-cat > dtkctl <<'EOF'
+cat > compose-dtk <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -195,9 +172,9 @@ export COMPOSE_ENV_FILES=.env
 exec docker compose -p dtk -f docker/compose.yml -f compose.host.yml \
   --profile browser --profile downloader "$@"
 EOF
-chmod +x dtkctl
-./dtkctl up -d
-./dtkctl logs -f api
+chmod +x compose-dtk
+./compose-dtk up -d --build
+./compose-dtk logs -f api
 ```
 
 Knobs worth turning, most effective first:
@@ -246,110 +223,6 @@ into `compose.host.yml` on a host under about 7.8 GiB, so the 4g ceiling does no
 add to a total the machine does not have. It does not set `cpuset`: which cores
 are free depends on what else the host runs.
 
-## Installing and managing it with the script
-
-There is a guided script that walks the Docker route above for you, and then
-manages the instance afterwards. It exists in both languages — see
-[install/README.md](../../install/README.md).
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Evil0ctal/Douyin_TikTok_Download_API/main/install/install.sh -o install.sh
-less install.sh    # read it before you run it
-bash install.sh
-```
-
-**The first run** works out the distribution, checks for Docker (and offers to
-install it), sizes the resource ceilings to the cores and memory Docker can use
-(on Docker Desktop or OrbStack, the VM's), then asks seven questions: where,
-which address and port, the browser container, media downloads, offline
-transcription, published images or a build. It clones
-`main` and checks out the latest release's tag, detached — `DTK_VERSION` names
-another release, `DTK_REPO_URL` or `DTK_GH_PROXY` a mirror to clone from, which
-[it asks about first](#cloning-from-a-mirror-and-what-it-risks) — and writes that version
-into `.env` as `DTK_IMAGE_TAG`, not `latest`. It will not start over the volumes
-of an earlier install with the same project name: their database opens only
-with that install's `.env`, so it stops and says what to do instead. Say yes to
-transcription and it also asks where the models are: a directory that already
-holds them is used as it is, and an empty one is offered a download — about
-242 MB from ModelScope, pinned to the commits that
-[Preparing the FunASR ONNX models](./18-funasr-models.md) verified, with every
-file checked against its SHA-256. With the browser on, the image installs the
-[CloakBrowser pin](#building-the-browser-image-the-cloakbrowser-pin) that
-`docker/compose.yml` names; the script does not copy it into `.env`, so it moves
-with the checkout on every upgrade. It writes three things, and they are exactly
-the three this page goes on to teach you to write by hand:
-
-| What it writes | The section here |
-|---|---|
-| `.env`, secrets from `openssl rand`, mode 0600 | [First install](#first-install), step 2 |
-| `compose.host.yml`, ceilings scaled to this host | [Changing the limits](#changing-the-limits) |
-| `dtkctl`, carrying the project name, both compose files and `COMPOSE_ENV_FILES` | the same section |
-
-**Run it again** and it finds the install — by asking Docker, so it does not
-matter where you put it — and opens a menu instead of installing. It looks with
-`--yes` and with `DTK_INSTALL_DIR` set too; under `--yes`, or without a
-terminal, it changes nothing and points at `./dtkctl upgrade`. The menu:
-
-- **Status** — versions, containers, disk, and a comparison against the latest
-  GitHub release
-- **Upgrade** — moves the checkout to the target release's tag (an install
-  built from source follows main), checks the new compose configuration, pulls
-  the release (or rebuilds the images, on an install built from source),
-  rebuilds the browser image, takes a backup, migrates, and only then writes the
-  version into `.env` and restarts. A failure before the restart puts the
-  checkout and `.env` back, with the old version still running
-- **Manage** — passwords, an extra administrator, account list, backup,
-  restore, self check, logs, restart, any runtime setting, disk cleanup, and
-  transcription on or off. Turning it on runs the same model step as the
-  install, pulls or builds the image, and recreates the stack; turning it off
-  removes the container and leaves the models where they are. Either way only
-  the one `--profile` flag in `dtkctl` changes, so anything else you edited in
-  that file survives. Restore takes an archive's name from the list, and like
-  every restore it adds what is missing without overwriting anything
-  ([Operations](./10-operations.md#restoring-an-archive))
-- **Stop or remove** — three levels: stop (the containers are kept, so the
-  install is still found; `./dtkctl up -d` starts it), stop and delete the
-  volumes, or that plus the install directory. The last two require typing
-  `delete`, not a y/n, and say how to copy the backups out first
-
-`bash install.sh --manage` goes straight to that menu, and the upgrade has a
-command of its own that asks nothing, run in the install directory:
-
-```bash
-./dtkctl upgrade                    # the latest release
-./dtkctl upgrade 5.1.6              # or that one; also v5.1.6, 5.1 (the newest 5.1.x), sha-<commit>
-./dtkctl upgrade 5.1.6 --no-backup  # without the backup it takes first
-```
-
-That is the whole upgrade - the version in `.env` is the script's to keep, not
-yours. After moving the checkout to the release's tag it hands over to the copy
-of the script that came with it, so the steps it runs are always the new
-version's. Then, in this order: Compose's check of the new configuration, the
-pull or build, the browser image, a backup with `dtk backup create` into the
-backup volume (only if the API is running; a failed backup stops the upgrade),
-the migrations, and only after those the new `DTK_IMAGE_TAG` in `.env` and the
-restart. Any failure before the restart, or Ctrl-C, puts the checkout and `.env`
-back as they were (`Put back: ...`) and leaves the running version alone, and
-running it again finishes an upgrade that stopped half-way. A release that does
-not have the database's latest migration is refused before anything is pulled:
-migrations do not run backwards, and the way back to it is a new install of that
-version with a backup made on it restored. An install
-made before 5.1.6 gets the command the first time it is upgraded: from the menu,
-or once with `git pull && bash install/install.sh --upgrade` in its directory.
-
-An upgrade also takes out a `CLOAKBROWSER_COMMIT` line that this project wrote
-into `.env` itself (CloakBrowser 0.5.10 from an old `.env.example`, or 0.6.3
-from the installers of 5.1.4 to 5.1.6), leaving a comment in its place, so the browser
-image follows the checkout from then on. A revision you chose yourself is kept,
-with a warning that the checkout's browser dependencies were verified with
-another one. When the revision changes, the browser rebuild downloads a new
-Chromium and takes several minutes.
-
-**The rest of this page is still worth reading.** What the script does is what
-follows; it just does it for you. When you want to know why it chose something,
-or to deviate from it, the answer is below.
-
-
 ## Network preparation in mainland China
 
 Skip this section unless you are installing from a machine in mainland China.
@@ -365,16 +238,7 @@ in 2024 — so each part ends with a way to check for yourself.
 
 ### Docker images
 
-On the recommended path, where you only pull prebuilt images, there are four to fetch from Docker Hub,
-and a fifth if you turn transcription on:
-
-| Image | Used by |
-|---|---|
-| `evil0ctal/douyin_tiktok_download_api` | `api`, `worker` and `migrate`, which share one image |
-| `evil0ctal/douyin_tiktok_download_api-downloader` | `downloader` (optional profile) |
-| `evil0ctal/douyin_tiktok_download_api-transcriber` | `transcriber` (optional profile; published from the first release that includes transcription — an older tag has no such image) |
-| `timescale/timescaledb-ha:pg17` | `postgres` |
-| `redis:8-alpine` | `redis` |
+Docker pulls `timescale/timescaledb-ha:pg17` and `redis:8-alpine` for the data services. Building from source also downloads the base images named in the Dockerfiles and the dependencies for the enabled services.
 
 The transcription models are not an image and do not come from Docker Hub: they are ~242 MB from
 ModelScope, which is usually fast from mainland China. See
@@ -462,7 +326,7 @@ builds come from the image's own Debian sources, which have a switch of their ow
 Dependencies are managed with [uv](https://docs.astral.sh/uv/).
 
 ```bash
-# uv itself: the official install script goes through GitHub, so install from PyPI when it drags
+# Install uv from PyPI when needed
 pip install uv -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 # The dependency index: uv reads this variable
@@ -520,8 +384,7 @@ least intrusive fix is a proxy scoped to GitHub rather than a global one:
 git config --global http.https://github.com.proxy http://127.0.0.1:7890
 ```
 
-With no proxy to hand, the installer can clone from a mirror instead; read
-[Cloning from a mirror, and what it risks](#cloning-from-a-mirror-and-what-it-risks) first.
+Clone the private repository directly from GitHub or through a proxy you control.
 
 Network access inside a Docker build does not read the host's git configuration; the proxy has to be
 passed as a build argument. **Pass both spellings, upper and lower case**: apt reads only the
@@ -544,59 +407,9 @@ listening only on `127.0.0.1` is unreachable from inside the container — it ha
 With no proxy to hand, apt and PyPI inside the build can use mirrors instead; see
 [apt and PyPI mirrors for the image builds](#apt-and-pypi-mirrors-for-the-image-builds).
 
-### Cloning from a mirror, and what it risks
-
-With no proxy to hand, the installer can clone from a mirror of this repository instead. **GitHub is
-always the default**; read what switching hands over before you do it:
-
-- **The mirror hands you all of the code you install**, `docker/compose.yml` included, and so which
-  images run. Nothing in the installer can tell its copy from GitHub's: a mirror that is compromised,
-  or run by someone you do not know, can give you other code.
-- **Every upgrade after this one comes through it too.** After the clone the checkout's origin is the
-  mirror, and `dtkctl upgrade` keeps fetching from it; nothing switches back to GitHub by itself.
-- **Use a mirror you run or trust.** A self-hosted relay that allows only this repository (a
-  Cloudflare Worker, say) is the clean form; vet any public mirror yourself.
-
-There are two ways to name one. `DTK_GH_PROXY` is a prefix put in front of the GitHub address, and
-only an `https://` one is taken; `DTK_REPO_URL` is the whole clone address, and wins when both are
-set. The script itself has to come through the mirror too, and that download you prefix by hand:
-
-```bash
-curl -fsSL https://<mirror>/https://raw.githubusercontent.com/Evil0ctal/Douyin_TikTok_Download_API/main/install/install.sh -o install.sh
-less install.sh    # all the more for a script that came through a mirror
-DTK_GH_PROXY=https://<mirror>/ bash install.sh
-```
-
-Before the clone, the installer says all of this again and asks whether to clone from that mirror; a
-bare Enter is no, and nothing is changed. Under `--yes`, having set the variable is the answer.
-
-What it does not reach:
-
-- With the browser container on, its build installs CloakBrowser from GitHub (the `pip install`
-  above). That does not go through the prefix and still needs the build-time proxy, and a relay that
-  allows only this repository would refuse it anyway.
-- The browser build then downloads Chromium from `cloakbrowser.dev`, which redirects to a GitHub
-  release. That does not go through the prefix either: use the build-time proxy, or see
-  [A download mirror for the browser binary, and what it risks](#a-download-mirror-for-the-browser-binary-and-what-it-risks).
-- apt and PyPI inside the builds do not go through the prefix either; see
-  [apt and PyPI mirrors for the image builds](#apt-and-pypi-mirrors-for-the-image-builds).
-- The latest release is looked up at `api.github.com` first. After 10 seconds without an answer the
-  installer reads the tags from the mirror instead, which is only slower.
-- Images come from Docker Hub, through the registry mirror set up above.
-
-On an install that already exists, `DTK_GH_PROXY` does nothing: it fetches from the checkout's
-origin. To move it to a mirror or back to GitHub, change that origin (moving to a mirror carries the
-risks above):
-
-```bash
-git -C /opt/dtk remote set-url origin https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-```
-
 ### apt and PyPI mirrors for the image builds
 
-The browser image is always built on your own machine, and so is the transcriber image when you do
-not use the published one. The build runs inside a container, where the host's apt sources and
-`pip config` do not reach. With no build-time proxy, set these in `.env`:
+The browser and transcriber images build in containers, so the host's apt sources and pip configuration do not reach them. Set these in `.env` if needed:
 
 ```bash
 # in .env
@@ -620,18 +433,13 @@ The two are not trusted with the same thing:
   so pip installs whatever the mirror serves. Use a large vendor's, a university's, or your own; this is
   also why only `https://` is taken, since over plaintext anyone on the path could swap a package.
 
-They are read at build time only, so rebuild after changing them: `./dtkctl build browser-rpc`, and
-with transcription on, `./dtkctl build transcriber` as well. When a mirror is used, the build log
-carries a few `package-mirrors:` lines naming the address it switched to. A malformed value (no
-`http://` or `https://`, or characters an address does not have), or an image with no Debian source to
-replace, stops the build at that step with the reason, rather than going quietly on to the official
-servers. If the installer stopped at the apt or pip step, `.env` is already written: add the two lines
-and run the installer again.
+Rebuild the services after changing these build arguments. For example:
 
-The application image has neither switch. Its Python dependencies are installed by
-`uv sync --frozen`, which downloads from the addresses recorded in `uv.lock` whatever index is
-configured, so a mirror setting there would change nothing. The recommended path pulls the published
-image and never builds it; to build it yourself, use a [build-time proxy](#github-and-proxies-at-build-time).
+```bash
+docker compose --env-file .env -p dtk -f docker/compose.yml build browser-rpc
+```
+
+Build `transcriber` separately if you use it. The build log shows the mirror addresses after `package-mirrors:`. The application image uses the dependency URLs in `uv.lock`. If its build cannot reach those URLs, use a [build-time proxy](#github-and-proxies-at-build-time).
 
 ### A download mirror for the browser binary, and what it risks
 
@@ -669,10 +477,9 @@ CLOAKBROWSER_DOWNLOAD_MIRROR=https://<mirror>/https://github.com/CloakHQ/cloakbr
 ```
 
 Only `https://` addresses are accepted. It is read at build time only, so rebuild the browser image
-after changing it (`./dtkctl build browser-rpc`); the build log then carries a line saying
+after changing it (`docker compose --env-file .env -p dtk -f docker/compose.yml build browser-rpc`); the build log then carries a line saying
 `with a mirror the release signature is NOT checked`, as a reminder that this build was not
-verified. If the installer stopped at this step, `.env` is already written: add the line and run
-the installer again.
+verified.
 
 ### Check it took
 
@@ -727,25 +534,19 @@ Three networks:
 
 ## First install
 
-**1. Clone the repository.** The compose file, the Dockerfiles and the migrations all live in it,
-and the default branch is v5. Everything below runs from the repository root:
+**1. Clone DTK.** Use a GitHub account with access to the repository. Run the commands from the checkout:
+
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
-```
-
-One file tells you whether you have the right tree — if it is missing you are on the `v4` branch and
-nothing on this page applies:
-
-```bash
-ls docker/compose.yml
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 **2. Write `.env`.** Hex rather than base64 for the two passwords, because they end up inside
 connection URLs where `+` and `/` would need escaping:
 
 ```bash
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -775,7 +576,7 @@ and never as image content.
 a `uv sync`, so expect a few minutes:
 
 ```bash
-docker compose -p dtk -f docker/compose.yml up -d --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
 ```
 
 `--wait` returns only when every service reports healthy. The `api` healthcheck is a readiness
@@ -1042,9 +843,7 @@ Same shape again, plus the model directory. Without `DTK_TRANSCRIBER_URL`,
 not optional here: the model path is read by Compose interpolation, and without it the root `.env`
 is never consulted for it — see [the two ways Compose reads `.env`](#the-two-ways-compose-reads-env).
 Give the path as an absolute one: the compose default, `./models/funasr-onnx`, is resolved against
-`docker/`, not the repository root. With published images, set
-`DTK_TRANSCRIBER_IMAGE=evil0ctal/douyin_tiktok_download_api-transcriber` beside `DTK_IMAGE` and drop
-`--build`; a release from before transcription has no such image, so build it or upgrade. If the
+`docker/`, not the repository root. If the
 browser runs on the same host, read
 [When transcription and the browser share a host](#when-transcription-and-the-browser-share-a-host).
 
@@ -1218,9 +1017,9 @@ Read by Compose interpolation, so they belong in your shell or `docker/.env`.
 |---|---|---|
 | `DTK_BIND_HOST` | `127.0.0.1` | Host address the api port is published on |
 | `DTK_BIND_PORT` | `8000` | Host port the api is published on |
-| `DTK_IMAGE` | `dtk-app` | Repository for the application image. Set `evil0ctal/douyin_tiktok_download_api` to pull the published one |
-| `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | Repository for the downloader image; `evil0ctal/douyin_tiktok_download_api-downloader` when published |
-| `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | Repository for the transcriber image; `evil0ctal/douyin_tiktok_download_api-transcriber` when published |
+| `DTK_IMAGE` | `dtk-app` | Local application image name |
+| `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | Local downloader image name |
+| `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | Local transcriber image name |
 | `DTK_IMAGE_TAG` | `dev` | Tag for the three images above and for `dtk-browser-rpc` |
 | `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | Host directory holding `sensevoice/` and `vad/`, mounted read-only. The default resolves against `docker/`, so give an absolute path |
 | `DTK_REDIS_MAXMEMORY` | `320mb` | Redis `maxmemory`. Keep it comfortably under the container's 512m limit |
@@ -1501,85 +1300,9 @@ first, or the port is already taken.
 
 ## Upgrading
 
-The least effort is the [guided script](#installing-and-managing-it-with-the-script):
-`./dtkctl upgrade` in its directory. It asks GitHub for the latest release,
-checks out its tag, pulls it, backs up, migrates and restarts — writing the new
-version into `.env` only after the migrations, and putting the checkout and
-`.env` back if anything before the restart fails, so the old containers keep
-running. What follows is every step of that, by hand.
+Follow [Upgrading safely](./10-operations.md#upgrading-safely) to back up the instance, update your GitHub checkout, rebuild the enabled services and check the migration. Run the upgrade from the same directory with the same project name, `.env`, `DTK_SECRET_KEY` and profile flags.
 
-**Back up first.** The archive is a logical export, not a volume snapshot, and restoring it needs
-the same `DTK_SECRET_KEY` — credentials are exported still encrypted.
-
-```bash
-docker compose -p dtk -f docker/compose.yml exec api dtk backup create -o /var/lib/dtk/backups
-docker compose -p dtk -f docker/compose.yml exec api dtk backup list --dir /var/lib/dtk/backups
-```
-
-Pass `-o` explicitly: the CLI's own default is a relative `backups/` directory, and the container's
-root filesystem is read-only, so an unqualified `dtk backup create` fails inside the container.
-`DTK_BACKUP_DIR` is what the console and the worker use, not the CLI. Identities are left out of an
-archive unless you pass `--include-identities`, because they are bound to a proxy and an exit
-address a new machine does not have.
-
-To copy an archive off the volume:
-
-```bash
-docker compose -p dtk -f docker/compose.yml cp \
-  "api:/var/lib/dtk/backups/<file>" ./
-```
-
-Then upgrade:
-
-```bash
-git pull
-export COMPOSE_ENV_FILES=.env    # so compose reads DTK_IMAGE_TAG from .env
-docker compose -p dtk -f docker/compose.yml build              # built from source
-docker compose -p dtk -f docker/compose.yml pull api worker    # or: on the published images
-docker compose -p dtk -f docker/compose.yml up -d --wait
-```
-
-On the published images with `DTK_IMAGE_TAG=latest`, nothing in `.env` changes:
-`latest` is the newest release. A pinned version or `sha-` build moves in `.env`
-before the pull, and that edit is the price of the pin; it is the one step
-`./dtkctl upgrade` takes off your hands. A checkout the script made sits on a
-release's tag rather than on `main`, so there `git pull` has no branch to pull;
-move it with `git fetch origin tag v5.1.7 && git checkout --detach v5.1.7`
-instead, naming the release you are moving to.
-
-`migrate` runs on every start and Alembic is idempotent, so schema changes apply themselves. Named
-volumes survive rebuilds.
-
-[Operations](./10-operations.md#upgrading-safely) writes the same upgrade out as a numbered
-procedure, with the backup first and the `/readyz` and migrate-log checks afterwards; the points
-below apply to it too.
-
-Three things to know:
-
-- **`build` and `pull` only reach the services in the active profiles.** To update the browser,
-  downloader or transcriber image, repeat the profile flags - and pull `downloader` and
-  `transcriber` by name on the published images, or they keep the old version beside a new API.
-  The browser image is never published, so it is rebuilt on every upgrade, with the CloakBrowser
-  revision the new `docker/compose.yml` names; when that revision moved, the rebuild downloads a
-  new Chromium and takes several minutes. If your `.env` still has a `CLOAKBROWSER_COMMIT` line
-  copied from an older `.env.example`, delete it unless you chose that revision on purpose, or the
-  export above keeps the build on it while the checkout moves on. Under a tag that does not change
-  (`latest`, or a source build's `dev`) a skipped rebuild leaves the old browser code running. Moving to a tag from before transcription means
-  turning it off first, because that tag has no transcriber image to pull.
-- **Migrations are forward-only from the CLI.** `dtk migrate` upgrades; there is no downgrade
-  command. Rolling back a release that changed the schema means a new install of the older
-  release with a backup taken before the upgrade restored into it, because a restore fills gaps and
-  does not revert ([Operations](./10-operations.md#upgrading-safely)). `./dtkctl upgrade` refuses
-  such a downgrade before it pulls anything.
-- **Never change `DTK_SECRET_KEY` as part of an upgrade.** Every stored cookie and proxy credential
-  is encrypted with it. If it has to change, retire the affected identities and mint or import them
-  again.
-
-To time an upgrade rather than let it happen at container start, run the migration by hand:
-
-```bash
-docker compose -p dtk -f docker/compose.yml exec api dtk migrate
-```
+Named volumes keep the database and stored files across rebuilds. If a migration changes the schema, use the pre-upgrade backup and a fresh copy of the older version to roll back.
 
 ## Scaling: more workers
 
@@ -1619,8 +1342,8 @@ Supported, and how the project is developed. You need:
 Clone the repository first; everything below runs from its root:
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 Bring up a database and a Redis if you do not already have them. The repository ships a test-fixture
@@ -1755,7 +1478,7 @@ to put back, because the container did it for you.
 
 ```bash
 sudo useradd --system --create-home --home-dir /opt/dtk --shell /usr/sbin/nologin dtk
-sudo -u dtk git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git /opt/dtk/app
+sudo -u dtk git clone https://github.com/LetTTGACO/dtk.git /opt/dtk/app
 cd /opt/dtk/app
 
 curl -LsSf https://astral.sh/uv/install.sh | sudo -u dtk sh

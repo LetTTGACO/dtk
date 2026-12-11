@@ -12,7 +12,7 @@ body:
         **不要粘贴 Cookie、`msToken`、`ttwid` 或任何身份凭据。** 抓包截图也请先打码。
 
         先自己确认一件事：**是所有接口都不行，还是只有这一个？** 如果是全部，
-        那通常是身份池空了或者被风控，[故障排查](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/zh/14-troubleshooting.md)
+        那通常是身份池空了或者被风控，[故障排查](https://github.com/LetTTGACO/dtk/blob/main/documents/zh/14-troubleshooting.md)
         里有这一节。
 
   - type: checkboxes

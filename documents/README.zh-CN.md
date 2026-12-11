@@ -1,12 +1,8 @@
 # 文档
 
-自部署 **Douyin_TikTok_Download_API v5** 所需的全部内容：部署、使用、运维，以及参与开发。
+从源码部署 DTK、使用控制台和 API，以及运维实例的指南。
 
 **English documentation: [README.md](./README.md)** —— 这里的每一页都有中英两个版本，内容完全一致。
-
-<div align="center">
-    <img src="../screenshots/console-zh.gif" width="860" alt="DTK 控制台"/>
-</div>
 
 ---
 
@@ -25,12 +21,11 @@
 **部署与配置**
 
 - [安装与部署](./zh/02-installation.md) —— 逐个服务讲清 compose 文件、全部 `DTK_*` 环境变量、profile、反向代理、升级、不用 Docker 怎么跑
-  - 先选路线：[走哪条路](./zh/02-installation.md#走哪条路) —— Docker 和手动部署各自要付出什么
-  - 用 Docker（推荐）：[首次安装](./zh/02-installation.md#首次安装)
+  - 用 Docker Compose 从源码构建：[首次安装](./zh/02-installation.md#首次安装)
   - 手动装依赖：[开发方式](./zh/02-installation.md#不用-docker-运行) · [裸机生产部署](./zh/02-installation.md#在裸机上做生产部署)
   - 机器在中国大陆：[中国大陆的网络准备](./zh/02-installation.md#中国大陆的网络准备) —— 先换源，不然多半卡在拉镜像
 - [配置参考](./zh/03-configuration.md) —— 两层配置的区别，以及全部 62 项配置的默认值和该在什么时候改
-- [FunASR ONNX 模型准备](./zh/18-funasr-models.md) —— 下载、校验并离线加载转写所需的 SenseVoiceSmall 和 FSMN-VAD，手工或交给安装脚本
+- [FunASR ONNX 模型准备](./zh/18-funasr-models.md) —— 下载、校验并离线加载转写所需的 SenseVoiceSmall 和 FSMN-VAD
 - [安全](./zh/15-security.md) —— 软件已经替你做了什么、什么是你自己的责任，以及哪些操作会交出凭据
 
 **使用控制台**
@@ -90,11 +85,10 @@
 
 ## 关于准确性
 
-这些页面上的每一条命令、每一个配置名、每一个默认值、每一条接口路径和每一个错误码，都逐一对照过它所描述的源码。如果你发现有哪一处是错的，那就是一个值得上报的 bug——请[提一个 issue](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues)，说明是哪一页的哪一行。
+这些页面上的每一条命令、每一个配置名、每一个默认值、每一条接口路径和每一个错误码，都逐一对照过它所描述的源码。如果你发现有哪一处是错的，那就是一个值得上报的 bug——请[提一个 issue](https://github.com/LetTTGACO/dtk/issues)，说明是哪一页的哪一行。
 
 ## 获取帮助
 
-- [Issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues) —— 公开、有记录，遇到过同样问题的人也能回答你
-- 邮箱 `Evil0ctal1985@gmail.com` —— 直达作者本人，适合不方便公开的内容
+- 有仓库访问权限时，可在 [GitHub Issues](https://github.com/LetTTGACO/dtk/issues) 提交问题。
 
 请先读[故障排查](./zh/14-troubleshooting.md)，并在反馈时附上诊断页面或 `dtk diagnose` 的输出。它能回答维护者原本要反过来问你的大部分问题。如果服务根本起不来，就没有 api 容器可以跑这次自检，两条路都给不出结果——请直接说明这一点，并改为附上 `docker compose -p dtk -f docker/compose.yml logs` 的输出。

@@ -1,6 +1,6 @@
 # 快速开始
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/01-quickstart.md)
 
@@ -18,7 +18,7 @@
 | 要求 | 说明 |
 |---|---|
 | Docker Engine + Compose v2 | 用 `docker compose version` 确认。compose 文件用了 `env_file` 的长语法（`path:` / `required:`），需要 Compose v2.24 或更高版本。 |
-| `git` | 用来获取源码。本项目没有发布镜像仓库，应用镜像会在第一次 `up` 时在本地构建。 |
+| `git` 与 `LetTTGACO/dtk` 的访问权限 | 克隆源码，在本机生成应用镜像。 |
 | `openssl` | 第 2 步用它生成密钥。任何 CSPRNG 都可以，下面的命令用的是 `openssl`。 |
 | 内存 | 核心服务实测 2 GB 就够用；`docker/compose.yml` 里各容器的上限加起来是 3.5 GiB，所以 4 GB 是更稳妥的数字。如果同时跑浏览器容器，建议 8 GB。 |
 | 磁盘 | 核心服务的镜像约 4.5 GB，加上浏览器容器约 6.3 GB，这还不含数据卷和构建缓存。留 15 GB 空闲比较从容。 |
@@ -51,18 +51,11 @@
 
 ## 第 1 步 —— 获取源码
 
-v5 是一次重写，与 V4 不共用任何代码。克隆仓库即可，默认分支就是 v5：
+用有仓库访问权限的 GitHub 账号克隆 DTK。后续命令在仓库根目录执行。
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
-```
-
-继续之前先确认拿到的是对的代码树——如果这个文件不存在，说明你在 V4 上，
-下面的内容一条都不适用：
-
-```bash
-ls docker/compose.yml
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 ## 第 2 步 —— 写 `.env`
@@ -74,6 +67,7 @@ ls docker/compose.yml
 文件要写在**仓库根目录**，不是 `docker/` 目录下：
 
 ```bash
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -157,7 +151,7 @@ CloakBrowser 版本，构建时装的就是它。它钉死到某个 commit 而�
 核心服务（postgres、redis、migrate、api、worker）：
 
 ```bash
-docker compose -p dtk -f docker/compose.yml up -d --wait --wait-timeout 300
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait --wait-timeout 300
 ```
 
 第一次运行会构建 `dtk-app`——一个 Node 阶段构建控制台，一个 `uv sync --frozen`

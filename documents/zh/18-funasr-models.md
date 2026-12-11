@@ -1,6 +1,6 @@
 # 准备 FunASR ONNX 模型
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/18-funasr-models.md)
 
@@ -9,10 +9,7 @@ SenseVoiceSmall 自动识别普通话、粤语、英语、日语和韩语。容�
 
 ## 准备模型文件
 
-可以在[引导式安装脚本](../../install/README.md)中开启离线转写，或选择**管理 → 11 开启或关闭转写**。
-脚本会下载约 242 MB 的文件，逐一校验 SHA-256，并给容器设置模型文件的读权限。
-
-手动安装时，为模型根目录选一个绝对路径，按下表的相对路径放置文件。下载链接固定到 ModelScope 的具体提交。
+为模型根目录选一个绝对路径，按下表的相对路径放置文件。下载链接固定到 ModelScope 的具体提交。
 如果本机已有相同的模型文件，可以直接只读挂载该目录。
 
 | 文件 | 固定版本下载 | SHA-256 |
@@ -93,9 +90,7 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
   --profile downloader --profile transcriber up -d --build
 ```
 
-`--build` 是在本机构建 sidecar。Release 也会把它发布为
-`evil0ctal/douyin_tiktok_download_api-transcriber`，tag 和应用镜像一致：在 `.env` 里把
-`DTK_TRANSCRIBER_IMAGE` 设成这个名字，就可以拉取而不用构建。转写功能之前的 Release 没有这个 tag。
+这条命令从当前代码目录构建转录和下载镜像。
 
 ## 常见问题
 
@@ -106,5 +101,5 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
 | 报错缺少 `am.mvn` 或 `chn_jpn_yue_eng_ko_spectok.bpe.model` | 只手工下载了模型和配置 | 下载该模型仓库的全部文件 |
 | `Permission denied` | 宿主机目录或文件不允许容器内 UID 10001 读取 | 给目录增加遍历权限、给模型文件增加读取权限；不要把它们改成全局可写 |
 | Sidecar 启动时尝试联网 | 模型路径无效，或换成了会自动下载模型的其他封装 | 使用本地绝对路径和本文的两个 ONNX 模型；正式容器不应依赖下载回退 |
-| 健康状态是 `degraded`，容器里的模型目录是空的 | `DTK_TRANSCRIBER_MODEL_PATH` 写在根目录 `.env` 里，但运行 Compose 时没带 `COMPOSE_ENV_FILES=.env`，于是挂上了默认的 `docker/models/funasr-onnx` | 带上 `COMPOSE_ENV_FILES=.env` 运行 Compose，或者用安装脚本生成的 `dtkctl`，它总会带上 |
+| 健康状态是 `degraded`，容器里的模型目录是空的 | `DTK_TRANSCRIBER_MODEL_PATH` 写在根目录 `.env` 里，但运行 Compose 时没带 `COMPOSE_ENV_FILES=.env`，于是挂上了默认的 `docker/models/funasr-onnx` | 带上 `COMPOSE_ENV_FILES=.env` 运行 Compose |
 | 平时几秒就完的转写慢了好几倍，或者 `?wait=` 返回 `running` | 同样几个核上还有别的吃 CPU 的容器——通常是 `browser-rpc` 在铸造身份 | 预期内的，它会跑完。见 [转写和浏览器在同一台机器上](./02-installation.md#转写和浏览器在同一台机器上) |

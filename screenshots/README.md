@@ -1,8 +1,8 @@
 # 截图与录屏 / Screenshots
 
-自述文档与 `documents/` 引用的图片放在这里。
+这里保留原版控制台的录屏。
 
-Images referenced by the READMEs and by `documents/`.
+These recordings show the upstream console.
 
 | 文件 / File | 内容 / What it shows |
 |---|---|

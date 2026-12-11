@@ -21,14 +21,13 @@ short — everything below is a pointer.
   went the other way on purpose.
 - **Read the code of conduct**: [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 - **Security problems do not go in a public issue.** See [SECURITY.md](./SECURITY.md).
-- **v5 is `main`.** v4 lives on the [`v4` branch](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/tree/v4)
-  and is frozen except for security fixes.
+- Base changes on the `main` branch in `LetTTGACO/dtk`.
 
 ## The short version
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 make install                    # sync the dev environment with uv
 make fixtures-up                # PostgreSQL + Redis for the integration tests
 make test                       # unit, replay and integration
@@ -70,14 +69,13 @@ code**.
   或者"当初就是刻意不这么设计"的最快方式。
 - **看一眼行为准则**：[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
 - **安全问题不要开公开 issue**，见 [SECURITY.md](./SECURITY.md)。
-- **v5 就是 `main`。** v4 在 [`v4` 分支](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/tree/v4)，
-  已冻结，只接受安全修复。
+- 从 `LetTTGACO/dtk` 的 `main` 分支开始修改。
 
 ## 最短路径
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 make install                    # 用 uv 同步开发环境
 make fixtures-up                # 集成测试要用的 PostgreSQL + Redis
 make test                       # 单元、回放、集成

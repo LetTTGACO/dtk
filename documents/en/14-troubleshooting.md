@@ -1,6 +1,6 @@
 # Troubleshooting
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/14-troubleshooting.md)
@@ -982,7 +982,7 @@ docker compose -p dtk -f docker/compose.yml --profile downloader images download
 docker compose -p dtk -f docker/compose.yml exec api dtk --version
 ```
 
-**Fix.** Upgrade the downloader with the rest of the stack, as [Upgrading safely](./10-operations.md#upgrading-safely) describes - pulled with the published images, or rebuilt with `build downloader` on an install built from source - and then retry the failed download from its row on `/downloads`.
+**Fix.** Rebuild the downloader from the same checkout as the other services, as [Upgrading safely](./10-operations.md#upgrading-safely) describes. Then retry the download in `/downloads`.
 
 ### The files were there and now they are not
 
@@ -1093,15 +1093,15 @@ It reports the exit IP, country, timezone, latency and a detail on failure, and 
 
 ## MCP client cannot connect
 
-The MCP server is mounted on the API process at `/mcp` (streamable-http), and can also be run over stdio.
+Connect to `/mcp/` using streamable HTTP and one DTK API key.
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | 404 or a redirect surprise on `GET /mcp` | A Mount matches only the paths *beneath* it | The endpoint is `/mcp/`. The bare path answers a `307` to it, preserving method and body, so most clients follow it — but configure `/mcp/` |
 | `401 UNAUTHENTICATED` | No API key, or one that was rejected | Send `Authorization: Bearer <key>` or `X-API-Key: <key>`. **The console session cookie is never accepted here** — a cookie exists for a browser, and accepting it would make the MCP endpoint reachable by anything that can make a request from inside that browser |
 | `401` with *this endpoint accepts API keys only* | You authenticated as a console session | Mint an API key on `/api-keys` |
-| `403 FORBIDDEN_SCOPE` at connect time | The key has no platform read scope at all | Give it `douyin:read`, `tiktok:read` or `bilibili:read` |
-| `403 FORBIDDEN_SCOPE` on one tool call | The key reads one platform and the call named another | The transport can only check that the key reads *something*; the platform arrives inside the JSON-RPC body, so it is re-checked per call. Same rule as REST, deliberately |
+| `403 FORBIDDEN_SCOPE` at connect time | The key has no scope accepted by MCP | Grant a platform-read, media, transcription or archive scope that matches your use |
+| `403 FORBIDDEN_SCOPE` on one tool call | The key is missing a scope or role required by that tool | Check the [scope table](./12-mcp.md#scopes-as-they-apply-to-an-agent) |
 | `429 RATE_LIMITED` | The same abuse limiter as REST applies | See [Rate limited](#rate-limited) |
 | The session drops when you scale the api | Sessions are stateless by default so the API can scale horizontally | Nothing to fix; a pinned session would break the moment a second worker started |
 
@@ -1115,7 +1115,7 @@ python -m dtk.mcp
 
 It owns its own database, Redis and settings lifecycle, so it needs the same `DTK_*` environment the containers get. Note that on stdio, stdout *is* the JSON-RPC channel — logging is moved to stderr before anything logs, and a single stray line on stdout corrupts the stream.
 
-**The tool set is ten tools and stays small.** Each additional tool measurably lowers an agent's selection accuracy; `download_media` and `transcribe_video` are the only two that change the instance, each behind its own write scope. There is no identity, cookie or proxy tool, structurally — see [MCP and AI agents](./12-mcp.md).
+See [MCP and AI agents](./12-mcp.md) for all 13 tools and the required scopes.
 
 ---
 

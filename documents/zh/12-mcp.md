@@ -1,14 +1,14 @@
 # MCP 与 AI 客户端
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/12-mcp.md)
 
-这一页讲怎么把 AI 客户端——Claude Code、Claude Desktop、Codex CLI、Cherry Studio，或者任何支持 MCP 的工具——接到你自己的实例上，十个工具各自做什么，以及返回的东西该怎么读。读完你应该能配好一个客户端、用 `curl` 验证连通性，并且认得出导致大部分连接失败的那两个错误。
+这一页讲怎么把 AI 客户端——Claude Code、Claude Desktop、Codex CLI、Cherry Studio，或者任何支持 MCP 的工具——接到你自己的实例上，13 个工具各自做什么，以及返回的东西该怎么读。读完你应该能配好一个客户端、用 `curl` 验证连通性，并且认得出导致大部分连接失败的那两个错误。
 
 ## MCP 接入点是什么
 
-MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：REST、MCP 和 CLI 是同一套服务层的三个入口，所以一次工具调用直接落到调度器、身份池和响应缓存上，不多一跳 HTTP，也不会把已经认证过的调用方再认证一遍。
+本页讲的是 `/mcp/` 上的内置 MCP 服务。它在 API 进程里运行，和 REST、CLI 共用服务层，工具调用直接使用同一个调度器、身份池和响应缓存。
 
 由此带来的实际影响：
 
@@ -16,12 +16,7 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 - 命中缓存的答案来自同一份缓存。如果你的代理去要一个两分钟前刚被控制台用户抓过的作品，就不会产生任何上游请求。
 - 改动运行时设置（比如 `api.mcp_tool_timeout`）不需要重启就能对 MCP 服务器生效，因为工具是通过一个支持热加载的 callable 读配置的。
 
-在围绕它设计代理之前，有两条刻意的限制值得先知道：
-
-- **十个工具，刻意少。** 每多一个工具，代理挑对工具的准确率都会有可测量的下降，所以新能力应该是现有工具的一个参数，而不是一个新工具。单独成为工具的 `download_media` 和 `transcribe_video`，恰好是会改变本实例的两个，各自需要单独的写权限。如果你需要覆盖这个实例全部能力的接口，请用 [REST API](./11-api.md)。
-- **没有任何工具能碰到凭证。** 这里没有身份工具、没有 Cookie 工具、没有代理工具，`pool_status` 返回的也只是计数和熔断状态，而不是数据行。这是结构性的保证——那些工具根本不存在——而不是某个人要记得写的权限检查。接到这个实例上的代理读不到、也导不出你的 Cookie，更不可能被话术骗着去做。
-
-其余工具全部是读操作。`download_media` 把作品媒体保存到本实例的磁盘上，`transcribe_video` 转写保存在那里的视频；关注列表、设置、身份管理和用户管理仍属于控制台和 REST 的地盘，见[下载、资料库与关注列表](./08-downloads-and-library.md)和[用户与 API 密钥](./09-users-and-api-keys.md)。
+默认的 [Docker Compose 部署](./02-installation.md)已在 `/mcp/` 提供全部 13 个工具。需要执行下载或转录任务时，启用对应的 Compose 服务。`download_media` 和 `transcribe_video` 各自需要写权限。`pool_status` 只返回汇总的健康状态，保护身份、Cookie 和代理凭据。
 
 ## 接入地址
 
@@ -34,7 +29,7 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 | 认证 | API Key，放在 `Authorization: Bearer …` 或 `X-API-Key: …` 里 |
 | 必需的 `Accept` | `application/json, text/event-stream` |
 | 服务名 / 版本 | `dtk` / 已安装的包版本 |
-| 工具 | 10 个；`download_media` 和 `transcribe_video` 是写工具 |
+| 工具 | 13 个；`download_media` 和 `transcribe_video` 是写工具 |
 | 工具文本语言 | 始终是英文 |
 
 **末尾的斜杠要保留。** 接入点是 `/mcp/`；`/mcp` 会以 `307 Temporary Redirect` 跳到它。行为规范的客户端会在 307 之后重发 POST 请求体，根本察觉不到；但如果客户端跳转后改用 GET，或者干脆不跟随跳转，报出来的错看起来就像认证有问题。配置时带上斜杠，这个问题就永远不会出现。
@@ -49,7 +44,7 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 
 - **请求头：** `Authorization: Bearer dtk_…` 或 `X-API-Key: dtk_…` 均可，两者都在解析 JSON-RPC 请求体之前就被检查。
 - **控制台的会话 Cookie 会被拒绝。** Cookie 是浏览器自动带上的，Key 是程序主动出示的。如果这里接受 Cookie，那么任何能从已登录浏览器里发出请求的东西都能碰到 MCP 接入点。
-- **Key 至少要有一个 MCP 工具使用的权限。** 传输层接受平台读取、媒体、转写或 `admin` 权限；一个只有 `archive:read` 的 Key 会在任何工具运行之前就被 `FORBIDDEN_SCOPE` 拒掉。
+- **Key 至少要有一个 MCP 工具使用的权限。** 接入点接受平台读取、媒体、转录、`archive:read` 或 `admin` 权限。
 - **限流用的就是 REST 那一套限流器**，按 API Key 计数：`api.default_rate_limit_per_min`（默认 **120** 次/分钟），除非该 Key 自己带了限额。注意每一次 JSON-RPC 调用都是一个 HTTP 请求，所以 `initialize`、`tools/list` 和每一次 `tools/call` 都各算一次。
 - **把接口开放给匿名调用者并不会顺带开放 MCP。** “接口访问控制”作用于 REST 路径，MCP 的守卫无论如何都要求一个真实的 Key。
 
@@ -61,14 +56,14 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 
 401 还会带上 `WWW-Authenticate: Bearer realm="dtk"`。
 
-创建 Key：控制台 → **访问控制 → API Key**，或者 `POST /api/v1/admin/api-keys`。平台工具使用 `douyin:read` / `tiktok:read` / `bilibili:read`，下载使用 `media:write`，转写使用 `transcription:write`；后续读取任务结果可授予对应的 read 权限。
+在控制台的**访问控制 → API Key** 创建一把 Key，也可以调用 `POST /api/v1/admin/api-keys` 创建。按需要调用的工具[授予权限](#作用于代理的权限范围)。
 
 ## 工具
 
 | 工具 | 作用 | 排入队列的任务 endpoint |
 | --- | --- | --- |
 | `parse_url` | 解析链接指向的任何内容 | `parse` |
-| `get_video` | 按 ID 获取单个作品——视频或图集 | `{platform}.content_detail` |
+| `get_video` | 读取作品信息与本地视频状态 | `{platform}.content_detail` |
 | `get_user` | 获取单个作者资料 | `{platform}.author_profile` |
 | `list_user_posts` | 分页列出某作者的作品 | `{platform}.author_posts` |
 | `list_comments` | 分页列出某作品的一级评论 | `{platform}.comments` |
@@ -76,7 +71,10 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 | `pool_status` | 身份池与接口健康度 | 无——读 Redis 和本地数据库 |
 | `download_media` | 把作品媒体保存到本实例 | `media.download` |
 | `transcribe_video` | 转写一个已下载完成的视频 | `media.transcribe` |
-| `get_task_result` | 取回没能在限时内完成的结果 | 无 |
+| `get_task` | 查询长期任务或取回后台查询结果 | 无 |
+| `get_transcript` | 读取转录正文和带时间戳的片段 | 无 |
+| `get_frames` | 读取 JPEG 截图 | 无 |
+| `get_article` | 读取已保存的抖音文章 | 无 |
 
 第三列的 endpoint 名字，就是调度器、熔断器、健康看板和请求日志用的同一套键，所以代理发起的调用很容易在[运维](./10-operations.md)里找到对应记录。
 
@@ -90,18 +88,17 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 
 手上是链接而不是 ID 时就从这里开始：它自己判断平台和资源类型。夹带链接的分享文案也能接受——取字符串里的第一个 URL。除了作品和作者主页，它也认音乐链接（抖音 `/music/<id>`、TikTok `/music/<标题>-<id>`）、话题链接（抖音 `/hashtag/<id>`、TikTok `/tag/<名称>`）和直播间链接（`live.douyin.com/<id>`、抖音 App 分享出来的直播链接、TikTok `/@<用户名>/live`、`live.bilibili.com/<id>`），返回与同名 REST 接口相同的内容——直播间正在直播时还带拉流地址。
 
-返回 `status`、`task_id`、`platform`、`resource`、`url`（归类后的链接）和 `data`。
+返回 `platform`、`resource`、解析后的 `url` 和 `data`。仍在查询时返回 `result_id`。
 
 以下情况会直接拒绝、不消耗任何配额：链接的域名不属于抖音、TikTok 或 B 站（`INVALID_URL`）——`bilibili.tv` 也在此列，它是另一个服务；链接在受支持的域名上但不指向任何可获取的内容——信息流、设置页（`UNSUPPORTED_CONTENT`）；以及指向合集或搜索结果的链接，这套工具没有对应的 endpoint（`UNSUPPORTED_CONTENT`）。这两样 REST API 都能读：`/mix/posts` 和 `/search/posts`。
 
 ### `get_video`
 
-| 参数 | 必填 | 含义 |
-| --- | --- | --- |
-| `platform` | 是 | `douyin`、`tiktok` 或 `bilibili` |
-| `content_id` | 是 | 字符串形式的作品 ID：抖音是 `aweme_id`，TikTok 是 item id，B 站是 bvid（也接受 av 号） |
+传长期 `task_id`，或传 `platform` 和 `content_id`。按 B 站作品 ID 查询时，可以用 `part` 指定分 P，默认第 1 P。
 
-在 `data` 下返回归一化后的作品——作者、统计数据、媒体地址、标签。B 站的多 P 视频算一个作品，媒体流是第一个分 P 的。
+返回 `platform`、`content_id`、`part`、可能为空的 `task_id`、`post` 和 `download`。查询作品需要对应的平台读权限。如果 Key 有媒体读权限但缺少该平台读权限，`post.state` 会返回 `forbidden`。`post.state` 为 `done` 时读 `post.data`，为 `pending` 时将 `post.result_id` 交给 `get_task`。
+
+有 `media:read` 权限且视频或图集已保存时，`download` 会带上 `download_url`、`expires_at`、`filename`、`bytes` 和 `sha256`。图集返回第一张可用图片的链接。链接可在 15 分钟内直接访问，过期后再次调用即可刷新。其他下载状态包括 `not_saved`（未保存）、`not_ready`（未就绪）、`unavailable`（不可用）和 `forbidden`（权限不足）。需要保存媒体时调用 `download_media`。
 
 ### `get_user`
 
@@ -123,7 +120,7 @@ MCP 服务器跑在 **API 进程内部**。它不是 REST API 的包装层：RES
 | `cursor` | 否 | 上一页返回的不透明 `cursor`。第一页不传；原样回传，永远不要去解析它。 |
 | `count` | 否 | 每页条数，**1–50**，且不超过平台本身的上限：**TikTok 35，B 站 20**。不传就用平台自己的默认值。 |
 
-在 `data` 下返回一页数据，带 `cursor` 和 `has_more`。`has_more` 为 false 时停止。
+`data` 中的一页作品包含 `items`、`cursor` 和 `has_more`。`has_more` 为 false 时停止。
 
 `count` 上限是 50，因为抖音和 TikTok 都会对更大的值悄悄截断，结果就是代理拿到的条目比它要的少，而且没有任何提示。平台本身的上限也会检查，和 REST 路由一样：TikTok 对超过 35 的一页会回答得像这个作者没有作品，B 站则直接拒绝超过 20 的一页，所以两者在这里都会在发出任何请求之前返回 `INVALID_PARAM`。5.1.6 之前 MCP 只检查 50。把每页调大并不能更快抓完一个大号——老老实实用 cursor 翻页。
 
@@ -184,83 +181,51 @@ B 站的 UP 主投稿列表是 B 站防得最严的接口：同一个出口短�
 
 ### `download_media`
 
-接受完整作品 `url`，或者 `platform` 加 `content_id`；短链接仍需先调用 `parse_url`。`skip_existing` 默认是 true，因此代理重复调用会复用磁盘上已有的文件。在 B 站上，`part`（从 1 开始）用来保存多 P 视频的某一 P；URL 里的 `?p=` 也是同一个意思，每一 P 都有自己的 `download_id`。
+传 `url`（链接、短链或分享文案），或传 `platform` 和 `content_id`。B 站可以传 `part` 指定分 P。省略时取链接里的 `?p=`，再默认第 1 P。返回长期 `task_id`、作品标识、`download.state` 和 `download.files`。视频和图集均支持，文件列表包含文件名、媒体类型和保存状态。
 
-它需要 `media:write`，并且会改变本实例：文件会写到运营者的磁盘上，本实例还没解析过的作品会先通过身份池抓取一次。工具最多等待 `api.mcp_tool_timeout`。完成时返回保存下来的下载记录和 `download_id`；耗时更长时返回 `pending`，带一段 `message`、交给 `get_task_result` 的 `task_id`，以及 `download_id`。什么都没存下的下载——没有可抓取的媒体，或者被取消——会作为工具错误返回并说明原因，而不是 `ok`。文件保留在服务端媒体卷上，不通过 MCP 传输。
-
-转写使用以下链路：
-
-```text
-parse_url → download_media(url) → transcribe_video(download_id)
-```
+重复提交会复用正在进行的任务或已有可用文件。需要重新下载时传 `refresh: true`。API Key 需要 `media:write`，所属账号至少为 operator。
 
 ### `transcribe_video`
 
-传入 `download_media` 返回的 `download_id`，可选 `refresh`。工具需要
-`transcription:write` 权限和运行中的转写服务。重复请求会加入进行中的任务或读取已完成的正文。
-任务完成后可用 `refresh: true` 重新转写。工具最多等待 `api.mcp_tool_timeout`，
-届时尚未完成会返回 `pending`，附上 `message`、`task_id` 和 `transcription_id`。
-任务失败或被取消时会返回工具错误。
+传已下载视频的 `task_id`。返回 `task_id` 和 `transcription.state`。默认复用进行中或已完成的转录。转录完成后传 `refresh: true` 会创建新的 `task_id`，两个版本都可读取。API Key 需要 `transcription:write`，所属账号至少为 operator。
 
-客户端带上 MCP 的 `_meta.progressToken` 时，会收到 `notifications/progress`，其中包括当前阶段
-和新识别的文字。最终响应返回完整正文。
+### `get_task`
 
-未请求或不展示 MCP progress 的客户端只会看到最终结果。progress 属于客户端 UI 旁路，
-不保证进入模型上下文。Dify 内置 MCP 客户端未在 `tools/call` 中设置进度回调，并会忽略进度通知。
+从下列两种 ID 中选一个：
 
-### `get_task_result`
+- `task_id` 来自下载或转录。返回两个阶段的状态，以及可用的进度或错误。设置 `wait_seconds` 后，可以等指定的 `stage`。默认等 `download`，也可以等 `transcription`。
+- `result_id` 来自尚未完成的平台查询。返回 `state`，成功时带 `result`，失败时带 `error`。
 
-| 参数 | 必填 | 含义 |
-| --- | --- | --- |
-| `task_id` | 是 | 某次返回 `status: "pending"` 的工具调用给出的 task id |
+`wait_seconds` 默认为 0，最多 45 秒。到时会返回最新状态。后台查询的结果保留期由 `retention.task_result_hours` 控制，默认 24 小时。
 
-除此之外没有别的理由调它。其他每个工具都会自己等结果，所以一上来就调这个的代理，是在轮询一件根本没人排队的活。对下载和转写，它返回的是保存下来的记录，和原工具本该返回的完全一样，没有可返回的内容时也同样报错。
+视频收藏通知里的 `task_id` 也可以直接用于媒体工具。见[收藏订阅的通知与材料回读](./08-downloads-and-library.md#收藏订阅的通知与材料回读)。
+
+### `get_transcript`
+
+传 `task_id` 或 `transcription_id`，返回 `text` 和带时间戳的 `segments`。`start_ms` 和 `end_ms` 只保留与时间窗重叠的片段。可用 `limit`（1–200）和 `offset` 分页，下一页沿用时间窗并传入 `page.next_offset`。省略分页参数可以读取完整的匹配正文。传 `format: "markdown"` 会加上带时间戳的 `markdown` 字段。
+
+### `get_frames`
+
+传 `task_id` 或 `transcription_id`，并在 `at_ms` 中给出 1–6 个毫秒播放时间点。按归档帧 ID 读取原始 JPEG 时，传 `task_id` 加 `frame_id`。响应维持输入顺序，成功项带实际时间 `actual_ms` 和 `content_index`，后者是 JPEG 在 MCP 响应 `content` 数组中的下标。失败项带各自的 `error`。
+
+### `get_article`
+
+传已保存的抖音文章的数字字符串 `content_id`，返回 `article_id`、`title` 和原文 `markdown`。API Key 需要 `archive:read`。
 
 ## 读取返回结果
 
-每个工具返回一个 JSON 对象。成功时：
+平台查询通常返回 `data`。分页对象包含 `items`、`cursor` 和 `has_more`。有些结果还会带 `cached`，或用 `guest_fallback` 和 `note` 说明访客身份取回的数据有什么限制。
 
-```json
-{
-  "status": "ok",
-  "task_id": "3f6c…",
-  "platform": "douyin",
-  "content_id": "7100000000000000000",
-  "cached": false,
-  "data": { }
-}
-```
+下载并转录新视频的步骤如下。
 
-- `data` 就是数据模型本身——和 REST 返回的归一化结构一致，并且已经从任务信封里拆出来了，代理不用比 schema 描述的层级再往下挖一层。
-- `cached` 在任务记录了这一信息时出现，表示这个答案是否真的产生了一次上游请求。相隔一分钟的两次调用完全可能返回相同数据，第二次带 `cached: true`。默认缓存 TTL：作品 1800 秒、资料 900 秒、列表 300 秒，见[配置参考](./03-configuration.md)。
-- `task_id` 的作用是让这次调用能和请求日志对上，也让 `pending` 的结果可以稍后取回。
-- 没有可用的登录身份、由访客身份应答时，会出现 `guest_fallback: true` 和一条 `note`。数据是真的；`note` 说明访客在这个接口上看不到什么：在抖音作者作品列表上，排在前面的未必是最新的作品；在 B 站评论上，只有最热的三条，后面没有了。
-
-分页工具会把 `cursor` 和 `has_more` 放在 `data` 里面。
+1. 把链接交给 `download_media`，保存返回的 `task_id`。
+2. 用这个 ID 调用 `get_task`，传入 `wait_seconds: 45`。如果还在排队或下载，稍后用同一个 ID 再查。文件就绪后，可以用 `get_video` 获取临时下载链接。
+3. 用这个 ID 调用 `transcribe_video`。再用它返回的 ID 调用 `get_task`，传入 `stage: "transcription"` 和 `wait_seconds: 45` 等待转录完成。
+4. 转录完成后，用同一个 ID 调用 `get_transcript` 读取正文。需要画面时用 `get_frames`。
 
 ## 调用没能按时完成时
 
-REST 是异步优先的：提交、拿 task id、再取结果。这套模型对代理是错的——把 task id 丢回去让它自己轮询会烧掉它的上下文，很多代理干脆就放弃了——所以 **MCP 的每个工具都会阻塞着等自己的答案**。活儿仍然走同一条异步链路，只是等待发生在服务端。
-
-等待时间的上限是 `api.mcp_tool_timeout`，默认 **60 秒**（`dtk config set api.mcp_tool_timeout 90`，或者在控制台的设置页改；这是运行时设置，改完无需重启）。只有触到这个上限，代理才会听说“任务”这回事：
-
-```json
-{
-  "status": "pending",
-  "task_id": "3f6c…",
-  "message": "The request for douyin.author_posts is still running after 60 seconds, so this tool call returned before it finished. Nothing was lost: the work continues in the background as task 3f6c…. Call get_task_result with task_id=3f6c… in a little while to collect it. Identity pool - douyin: 2 active, 1 cooling; tiktok: 3 active. No endpoint is tripped."
-}
-```
-
-由此有三件事要注意，如果你的代理还没在读服务端的说明，就把它们写进系统提示词：
-
-1. **拿到 `pending` 之后不要重发原来的调用。** 那会把同一份活儿排进队列两次，身份池也就被花掉两份。用那个 id 去调 `get_task_result`。
-2. **把客户端的 HTTP 超时设得高于 `api.mcp_tool_timeout`。** 30 秒就放弃的客户端，会把一个服务端本来能答上来的请求报成网络故障。
-3. **结果不会永久保存。** 任务行比它的结果多活 `retention.task_result_hours`（默认 **24 小时**）。要在这个窗口内取回 pending 的结果；过期之后 `get_task_result` 会明说结果已超出保留期，解决办法是重新调用原来的工具，而不是继续等。
-
-对一个仍在运行的任务调用 `get_task_result`，会再次返回 `status: "pending"`，附带任务状态和身份池概况——它从不阻塞。
-
-服务器还带了一段简短的说明，每个客户端都会在模型第一次调用前展示给它。内容是：从哪里开始、ID 都是字符串、`pending` 意味着什么，以及这里没有任何关于 Cookie、代理或身份的工具。
+平台查询最多等待 `api.mcp_tool_timeout`。拿到 `pending` 时，把 `result_id` 交给 `get_task`。在 `get_video` 里，平台查询的状态和 `result_id` 在 `post` 下。下载和转录在接受请求后就返回长期 `task_id`，后续可以继续用同一个 ID。
 
 ## 代理会看到的错误
 
@@ -312,17 +277,18 @@ again. (error code ENDPOINT_CIRCUIT_OPEN)
 | `douyin:read` | 打开接入点；允许调用抖音相关工具 |
 | `tiktok:read` | 打开接入点；允许调用 TikTok 相关工具 |
 | `bilibili:read` | 打开接入点；允许调用 B 站相关工具 |
-| `media:write` | 打开接入点；允许调用 `download_media` |
-| `media:read` | 打开接入点；允许取回媒体下载任务结果 |
-| `transcription:write` | 打开接入点；允许调用 `transcribe_video` |
-| `transcription:read` | 打开接入点；允许取回转写任务结果 |
+| `media:write` | 查询长期任务。operator 或管理员可调用 `download_media` |
+| `media:read` | 查长期任务、读取 JPEG、生成临时视频链接 |
+| `transcription:write` | 读取已保存的转录。operator 或管理员可调用 `transcribe_video` |
+| `transcription:read` | 读取已保存的转录。按转录 ID 取帧时还需要 `media:read` |
+| `archive:read` | 读取已保存的抖音文章 |
 | `admin` | 全部允许，包括所有平台 |
 | 只有其他权限范围 | 接入点直接以 `FORBIDDEN_SCOPE` 拒绝 |
 
 有两条规则常常出人意料：
 
 - **Key 受限于它创建时的权限范围，哪怕拥有者是管理员。** 自托管实例上几乎每个 Key 都属于 admin 用户；一个只有 `douyin:read` 的 Key，通过 MCP 照样读不了 TikTok，就跟它调 `GET /api/v1/tiktok/video` 会被拒一样。
-- **task id 不是绕过检查的后门。** `get_task_result` 要求的权限，就是当初排队这个任务所需要的权限——和 `GET /api/v1/tasks/{id}` 用的是同一张表：平台调用要该平台的读权限，`parse_url` 的任务要任一平台的读权限，下载要媒体权限，转写要转写权限。所以只授权了一个平台的 Key，无法靠着从别处看到的 id 去读其他平台的数据；媒体或转写 Key 也读不到其他任何东西。维护类任务——代理探测、身份铸造——需要 `admin` 或 `identity:manage`，代理用的 Key 本来就不该有这两个权限。
+- `get_task` 按查询的平台或操作检查 `result_id` 所需的权限和角色。读取长期 `task_id` 需要 `media:read` 或 `media:write`。如果原查询指定了身份，读回结果也需要使用该身份的权限。
 
 走 stdio 时没有传输层身份可以约束：代理自己拉起了这个进程，本来就拥有该进程的一切，包括数据库。这是把 stdio 留给本机使用的理由，而不是 HTTP 传输的缺口。
 
@@ -424,12 +390,12 @@ curl -sS -X POST http://127.0.0.1:8000/mcp/ \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-传输层是流式返回的，所以你拿到的是一个 server-sent-events 帧——一行 `event: message`，后面跟着装有 JSON-RPC 结果的 `data:`——而不是一个裸 JSON 响应体。`tools/list` 成功时会列出全部十个工具。由于服务是无状态的，`tools/list` 和 `tools/call` 都不需要先做 `initialize` 握手，所以这条命令可以直接当健康检查用。
+响应以流式返回，`data:` 行包含 JSON-RPC 结果。`tools/list` 成功时会列出全部 13 个工具。由于服务是无状态的，`tools/list` 和 `tools/call` 都不需要先做 `initialize` 握手，所以这条命令可以直接当健康检查用。
 
 失败时长这样：
 
 - `401`，`"code": "UNAUTHENTICATED"`——没带 Key 请求头，或者 Key 写错了、被撤销了、过期了。
-- `403`，`"code": "FORBIDDEN_SCOPE"`——Key 有效，但没有 MCP 接受的平台、媒体或转写权限。
+- `403`，`"code": "FORBIDDEN_SCOPE"`——Key 有效，但没有 MCP 接受的平台、媒体、转录或归档权限。
 - `307`——末尾的斜杠掉了。
 - `200` 且返回控制台的 HTML——你连的根本不是这个 API，或者中间的反向代理没有把 `/mcp/` 透传过去。
 
@@ -450,11 +416,11 @@ curl -sS -X POST http://127.0.0.1:8000/mcp/ \
 | 客户端报连接或认证错误，服务端日志里什么都没有 | 少了末尾斜杠；客户端在 307 之后没有重发 POST | 配置成 `/mcp/`，带上斜杠 |
 | 在服务器上能用，从笔记本上不行 | 客户端配置里写的是 `127.0.0.1`。默认 compose 只把 API 发布在回环地址上 | 给客户端一个它访问得到的地址，并且在此之前给实例挂上 TLS——见[安全](./15-security.md) |
 | 明明控制台已登录，却报 `401 UNAUTHENTICATED` | 这里不接受会话 Cookie | 创建一个 API Key，用请求头传 |
-| 连接时就报 `403 FORBIDDEN_SCOPE` | Key 没有 MCP 接受的平台、媒体或转写权限 | 按要使用的工具重新签发带对应权限的 Key |
+| 连接时就报 `403 FORBIDDEN_SCOPE` | Key 没有 MCP 接受的平台、媒体、转录或归档权限 | 按要使用的工具重新签发带对应权限的 Key |
 | 只有部分调用报 `FORBIDDEN_SCOPE` | Key 只有一个平台的权限，而代理要的是另一个 | 把那个平台的权限范围也补上，或者约束代理的行为 |
 | 30 秒左右客户端超时，服务端还在干活 | 客户端的 HTTP 超时低于 `api.mcp_tool_timeout` | 调高客户端超时，或调低 `api.mcp_tool_timeout` |
 | 代理在同一个失败调用上死循环 | 它没理会“重试没有用”那句话 | 在系统提示词里要求它先读错误文本再决定是否重试 |
-| 代理把返回 `pending` 的调用又跑了一遍 | 它把 `pending` 当成了失败 | 明确告诉它用 task id 去调 `get_task_result` |
+| 代理把返回 `pending` 的调用又跑了一遍 | 它把 `pending` 当成了失败 | 把 `result_id` 传给 `get_task` |
 | ID 回来变短了或不对 | 客户端把 ID 当数字解析了 | 全程把 ID 当字符串 |
 | `get_content_history` 什么都没返回 | 本实例从未抓过这个 ID | 先抓一次，或加入[关注列表](./08-downloads-and-library.md) |
 

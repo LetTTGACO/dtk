@@ -2787,7 +2787,7 @@
   },
   "mcp": {
     "title": "MCP",
-    "description": "把 AI 代理接到这个实例上。工具、身份池、限流都和 REST 接口共用同一套。",
+    "description": "用一把 DTK API Key，把 AI 客户端接到当前实例的 /mcp/。",
     "endpoint": {
       "title": "接入地址",
       "body": "根据你打开这个页面时用的地址自动生成。",
@@ -2798,7 +2798,7 @@
       "host": "127.0.0.1 只对本机上的代理有效。跑在别处的代理需要一个它真能访问到的地址，并且这个实例要挂在 TLS 后面。",
       "cookie": "这里不接受控制台的会话 Cookie。MCP 只认 API Key，所以浏览器里已经登录的状态不能当凭证用。"
     },
-    "noKeys": "现在还没有任何 API Key，而 MCP 只认这个。请到「访问控制 → API Key」创建一个，勾上你希望代理能访问的平台读权限。",
+    "noKeys": "在「访问控制 → API Key」创建一把 Key，按需要使用的平台、媒体、转录或归档工具勾选权限。",
     "configure": {
       "title": "客户端配置",
       "body": "选一个客户端。地址已经替你填好了，Key 没有。",
@@ -2833,11 +2833,11 @@
     },
     "tools": {
       "title": "工具",
-      "body": "代理能调用的东西。每一个都和 REST 调用一样消耗身份池。"
+      "body": "当前实例内置 /mcp/ 接入点注册的工具。"
     },
     "tool": {
       "parse_url": "解析链接指向的任何内容。手上有 URL 时从这里开始。",
-      "get_video": "按 ID 获取单个作品，视频或图集。",
+      "get_video": "读取作品。媒体已保存且 Key 有 media:read 权限时，返回临时下载链接。",
       "get_user": "获取作者资料。",
       "list_user_posts": "分页列出某作者的作品。",
       "list_comments": "分页列出某作品的一级评论。",
@@ -2852,7 +2852,7 @@
     },
     "usage": {
       "title": "写提示词的人需要知道的",
-      "async": "把 task_id 交给 get_task 查看下载或转录状态。平台查询还在后台运行时，把 result_id 交给 get_task。",
+      "async": "把 task_id 交给 get_task 查看下载或转录状态，把 result_id 交给 get_task 取回后台查询结果。如果任务仍在运行，稍后用同一个 ID 再查。",
       "scopes": "Key 受限于它创建时勾选的权限，即使拥有者是管理员也一样。只有 douyin:read 的 Key，通过 MCP 一样访问不了 TikTok。",
       "paging": "列表类工具是分页的。要下一页请用它返回的 cursor，而不是把 count 调大——服务端的说明里专门提醒了代理别这么干。",
       "rest": "同样这些能力的 REST 版本"

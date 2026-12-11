@@ -8,14 +8,10 @@ body:
       value: |
         These are welcome. A few things up front to save a round trip:
 
-        - **Still only an idea, and want to see whether others need it too?** Post it in the
-          [Ideas](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/discussions/categories/ideas)
-          category of Discussions, where people can vote. This template is for a request you can
-          already describe concretely.
         - **Describing the problem beats describing the solution.** Often something already does it
           and is only hard to find.
         - **Better still if you want to build it.**
-          [Contributing](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/16-contributing.md)
+          [Contributing](https://github.com/LetTTGACO/dtk/blob/main/documents/en/16-contributing.md)
           has sections on adding a platform endpoint, a console page and a translated string. Follow
           those and I will review it properly.
 

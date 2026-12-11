@@ -7,6 +7,7 @@ import { useApiMutation, useApiQuery, useSession } from '@/hooks'
 import { apiPost } from '@/lib/api'
 import { transcriptHref } from '@/lib/contentLinks'
 import { paths } from '@/lib/endpoints'
+import { PROJECT_REPO } from '@/lib/project'
 import { atLeast } from '@/lib/roles'
 
 /** A transcription a listing says already exists for the download. */
@@ -62,10 +63,10 @@ export function useTranscriberState(): TranscriberState {
 
 /** The installation guide's section on the optional profiles, per language. */
 const PROFILES_GUIDE = {
-  en: 'https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/02-installation.md#the-optional-profiles',
+  en: `${PROJECT_REPO}/blob/main/documents/en/02-installation.md#the-optional-profiles`,
   // The heading is Chinese, so its anchor is too: percent-encoded here
   // because source files stay ASCII.
-  zh: 'https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/zh/02-installation.md#%E5%8F%AF%E9%80%89-profile',
+  zh: `${PROJECT_REPO}/blob/main/documents/zh/02-installation.md#%E5%8F%AF%E9%80%89-profile`,
 } as const
 
 export function transcriberGuideHref(language: string): string {

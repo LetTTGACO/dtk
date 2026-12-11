@@ -1,6 +1,6 @@
 # 下载、资料库与关注列表
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** ——
+> **[DTK](https://github.com/LetTTGACO/dtk)** ——
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/08-downloads-and-library.md)
 
@@ -277,7 +277,7 @@ SenseVoiceSmall 支持普通话、粤语、英语、日语和韩语。DTK 为每
 | --- | --- |
 | 控制台 | **下载** → 打开一个已完成的下载 → **转写视频**；或者 **资料库** → 打开一个已保存的视频作品 → **转写视频** |
 | REST | `POST /api/v1/transcriptions`，请求体 `{"download_id": "<uuid>"}`；加 `?wait=30` 可以挂住连接直到完成 |
-| MCP | `transcribe_video(download_id)`——从一个链接开始的话，顺序是 `parse_url → download_media → transcribe_video` |
+| MCP | 用 `download_media` 提交，交给 `get_task` 等下载完成，再用同一个 `task_id` 调用 `transcribe_video`。[完整调用步骤](./12-mcp.md#读取返回结果) |
 
 下载必须已完成，而且视频还在磁盘上。被容量上限清理掉的会被拒绝并说明原因：重新下载一次再转写。
 

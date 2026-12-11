@@ -1,6 +1,6 @@
 # Preparing the FunASR ONNX models
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/18-funasr-models.md)
@@ -11,11 +11,7 @@ English, Japanese and Korean. The container loads its models from the host's rea
 
 ## Prepare the files
 
-In the [guided installer](../../install/README.md), enable offline transcription or select
-**Manage → 11 Enable or disable transcription**. The installer downloads approximately 242 MB
-of files, checks each SHA-256 hash, and makes the model directories readable by the container.
-
-For manual setup, choose an absolute path for the model root and put each file below at its
+Choose an absolute path for the model root and put each file below at its
 listed relative path. The links point to fixed revisions of the ModelScope repositories.
 If you already have these exact model files, you can reuse the directory as a read-only mount.
 
@@ -101,10 +97,7 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
   --profile downloader --profile transcriber up -d --build
 ```
 
-`--build` builds the sidecar on this machine. Releases also publish it as
-`evil0ctal/douyin_tiktok_download_api-transcriber`, with the same tags as the
-application image: set `DTK_TRANSCRIBER_IMAGE` to that name in `.env` and pull
-instead of building. A release from before transcription has no such tag.
+This builds the transcriber and downloader images from the current checkout.
 
 ## Common problems
 
@@ -115,5 +108,5 @@ instead of building. A release from before transcription has no such tag.
 | `am.mvn` or `chn_jpn_yue_eng_ko_spectok.bpe.model` is missing | Only the model and configuration were downloaded by hand | Download every file in that model repository |
 | `Permission denied` | Host permissions prevent UID 10001 in the container from reading the files | Grant directory traversal and file read permission; do not make the models world-writable |
 | The sidecar tries to use the network at startup | The local path is invalid, or a different wrapper with automatic downloads was substituted | Use an absolute local path and the two ONNX models in this guide; production must not rely on a download fallback |
-| Health is `degraded` and the model directory in the container is empty | `DTK_TRANSCRIBER_MODEL_PATH` sits in the root `.env`, but Compose was run without `COMPOSE_ENV_FILES=.env`, so the default `docker/models/funasr-onnx` was mounted | Run Compose with `COMPOSE_ENV_FILES=.env`, or through the install script's `dtkctl`, which always sets it |
+| Health is `degraded` and the model directory in the container is empty | `DTK_TRANSCRIBER_MODEL_PATH` sits in the root `.env`, but Compose was run without `COMPOSE_ENV_FILES=.env`, so the default `docker/models/funasr-onnx` was mounted | Run Compose with `COMPOSE_ENV_FILES=.env` |
 | A transcription that normally takes seconds takes many times longer, or `?wait=` comes back `running` | Another CPU-bound container is on the same cores — usually `browser-rpc` minting identities | Expected, and it finishes. See [when transcription and the browser share a host](./02-installation.md#when-transcription-and-the-browser-share-a-host) |

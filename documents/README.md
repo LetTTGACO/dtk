@@ -1,14 +1,9 @@
 # Documentation
 
-Everything you need to run, use, operate and contribute to a self-hosted
-**Douyin_TikTok_Download_API v5** instance.
+How to deploy DTK from source, use the console and APIs, and operate your instance.
 
 **中文文档：[README.zh-CN.md](./README.zh-CN.md)** — every page here exists in both
 languages and they say the same thing.
-
-<div align="center">
-    <img src="../screenshots/console-en.gif" width="860" alt="The DTK console"/>
-</div>
 
 ---
 
@@ -28,12 +23,11 @@ half an hour and leave you with a working instance you understand.
 **Deploy and configure it**
 
 - [Installation and deployment](./en/02-installation.md) — the compose file service by service, every `DTK_*` variable, profiles, reverse proxies, upgrading, running without Docker
-  - Choose a route first: [Which path](./en/02-installation.md#which-path) — what Docker and a by-hand install each cost you
   - With Docker (recommended): [First install](./en/02-installation.md#first-install)
   - By hand: [for development](./en/02-installation.md#running-without-docker) · [on bare metal](./en/02-installation.md#a-production-install-without-docker)
   - Installing from mainland China: [Network preparation](./en/02-installation.md#network-preparation-in-mainland-china) — switch mirrors first, or the image pull will time out
-- [Configuration reference](./en/03-configuration.md) — the two configuration layers, and all 62 settings with defaults and when to change them
-- [Preparing the FunASR ONNX models](./en/18-funasr-models.md) — download, verify and load SenseVoiceSmall and FSMN-VAD used for offline transcription, by hand or through the install script
+- [Configuration reference](./en/03-configuration.md) — the two configuration layers, and runtime settings with defaults and when to change them
+- [Preparing the FunASR ONNX models](./en/18-funasr-models.md) — download, verify and load SenseVoiceSmall and FSMN-VAD used for offline transcription
 - [Security](./en/15-security.md) — what the software protects, what you are responsible for, and which operations hand out a credential
 
 **Use the console**
@@ -73,7 +67,7 @@ in Operations.
 |---|---|---|
 | 01 | [Quick start](./en/01-quickstart.md) | From nothing to a first successful request |
 | 02 | [Installation and deployment](./en/02-installation.md) | Two ways to install, compose, environment, profiles, upgrades |
-| 03 | [Configuration reference](./en/03-configuration.md) | All 62 settings |
+| 03 | [Configuration reference](./en/03-configuration.md) | Runtime settings |
 | 04 | [Concepts](./en/04-concepts.md) | The mental model |
 | 05 | [Console overview](./en/05-console-overview.md) | Shell, Overview, System, Logs, Diagnose |
 | 06 | [Identities and proxies](./en/06-identities-and-proxies.md) | The pool and the scheduler |
@@ -107,13 +101,12 @@ retrying can help.
 Every command, setting name, default value, endpoint path and error code on
 these pages was checked against the source it describes. If you find one that is
 wrong, that is a bug worth reporting — please
-[open an issue](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues)
+[open an issue](https://github.com/LetTTGACO/dtk/issues)
 and say which page and which line.
 
 ## Getting help
 
-- [Issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues) — public, keeps its history, and anyone who has hit the same thing can answer
-- Email `Evil0ctal1985@gmail.com` — reaches one person; best for anything that does not belong in public
+- [GitHub Issues](https://github.com/LetTTGACO/dtk/issues) for users with repository access.
 
 Read [Troubleshooting](./en/14-troubleshooting.md) first, and include the output
 of the Diagnose page or `dtk diagnose` with whatever you report. It answers most

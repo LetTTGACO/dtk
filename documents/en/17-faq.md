@@ -1,6 +1,6 @@
 # FAQ and glossary
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/17-faq.md)
@@ -57,7 +57,7 @@ What the licence asks in return:
 
 | Obligation | Detail |
 | --- | --- |
-| Keep the licence and the copyright notices | Ship the `LICENSE` file, and keep existing copyright notices, with any copy you distribute (§4a, §4c). This repository ships no `NOTICE` file, so the `NOTICE` clause (§4d) has nothing to carry. |
+| Keep the licence and the copyright notices | Ship the `LICENSE` file, and keep existing copyright notices, with any copy you distribute (§4a, §4c). Include the applicable notices from the repository's `NOTICE` file (§4d). |
 | State your changes | Files you modified must carry prominent notices saying you changed them (§4b). |
 | No trademark rights | The licence grants copyright and patent rights, not the right to use the project's name or logo to endorse your product (§6). |
 | The patent grant is conditional | Apache-2.0 gives you a patent licence (§3), and it terminates if you initiate patent litigation alleging that this software infringes (§3, final sentence). |
@@ -505,12 +505,7 @@ settings that widen exposure most.
 
 ### What changed between v4 and v5?
 
-v5 is a rewrite that started from an empty branch and shares no code with V4. It
-is what you get by cloning the repository:
-
-```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-```
+Upstream v5 was a rewrite from an empty branch. DTK builds on that rewrite. See [Quick start](./01-quickstart.md) to install this fork.
 
 | | V4 | v5 |
 | --- | --- | --- |
@@ -521,14 +516,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 | Web interface | PyWebIO | A React console |
 | Other entry points | REST | REST, MCP, a CLI |
 | Storage | None; results were transient | Content archive, counter snapshots, media downloads, collections, watchlist |
-| Deployment | `pip install -r requirements.txt`, `python3 start.py` | `docker compose -p dtk -f docker/compose.yml up -d` |
-
-The reason for the rewrite, in the maintainer's own framing: V4's problem was
-never a shortage of features, it was that the API would **die quietly and nobody
-would know**. v5 puts observability and self-healing ahead of features, and the
-explicit non-goals are just as much part of it — no AI features, no billing or
-multi-tenancy of any kind, no Kafka/Elasticsearch/MinIO/k8s, and no proxying of
-video bytes through the server.
+| Deployment | `pip install -r requirements.txt`, `python3 start.py` | `docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait` |
 
 One more difference that matters if you redistribute: v5's signature
 implementations were reverse-engineered from the platforms' own artifacts for
@@ -544,7 +532,7 @@ you want your old cookie jars, import them from the console as identities.
 
 ### Is there a hosted version?
 
-Not from this project. There is no hosted v5, no free tier, no API key you can
+Not from this project. There is no hosted DTK service, no free tier, no API key you can
 buy here — the software is built to run on a machine you control, which is also
 the only place your `DTK_SECRET_KEY`, your identities and your proxies should
 live.
@@ -553,18 +541,7 @@ live.
 
 ### How do I get support?
 
-Two routes, in the order they should be tried:
-
-1. **[GitHub issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues)** —
-   public, keeps its own history, and can be answered by anybody who has hit the
-   same thing.
-2. **Email the author** — reaches one person's inbox. The address is on the
-   console's About page and in the repository. Most of what arrives by email
-   would have been answered faster in the tracker.
-
-Before either, work through [Troubleshooting](./14-troubleshooting.md). A large
-share of "I deployed it but I get no data" reports are a proxy, a jar, a signing
-path or a network — four places the diagnostics already look.
+Open a [GitHub issue](https://github.com/LetTTGACO/dtk/issues) if you have repository access. Read [Troubleshooting](./14-troubleshooting.md) first and attach the relevant diagnostics.
 
 ### What should I put in a bug report?
 
@@ -669,7 +646,7 @@ precise definition elsewhere, the linked page has it.
 | **API key** | The credential a script or agent sends in `X-API-Key` or `Authorization: Bearer`. Shown once at creation; only a prefix and a SHA-256 digest are stored. May carry its own per-minute rate limit, otherwise `api.default_rate_limit_per_min` (120) applies. |
 | **Rate limit** | Abuse protection, never metering and never billing. Its only purpose is stopping one runaway script from draining the identity pool. |
 | **Setup token** | The one-time token printed in the API log on a fresh instance, used to create the first administrator. Lives 24 hours in Redis, survives four wrong attempts — the fifth deletes it — and `/setup` closes for good once an account exists. |
-| **MCP** | Model Context Protocol — how an AI client (Claude Code, Claude Desktop, Codex CLI, …) discovers and calls tools. This instance serves it at `/mcp/` from inside the API process, with 10 tools — two of them, `download_media` and `transcribe_video`, write to this instance and need write scopes — and no tool that touches a credential. See [MCP and AI agents](./12-mcp.md). |
+| **MCP** | Model Context Protocol lets an AI client discover and call tools. DTK exposes 13 tools through `/mcp/` and authenticates with one DTK API key. `download_media` and `transcribe_video` each require a write scope. See [MCP and AI agents](./12-mcp.md). |
 | **`explain`** | An option on a fetch that hands back the request exactly as it went out — signed URL, headers and jar. It returns a credential, so it needs the `operator` role plus the `admin` or `identity:manage` scope (a console session is bounded by role alone), and is audited. |
 | **Diagnose** | The six-step self check (components, egress, proxies, pool, signing, smoke) in the console and as `dtk diagnose`. Its report is redacted at the source, which is what makes it safe to paste into an issue. |
 

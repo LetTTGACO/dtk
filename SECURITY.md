@@ -6,31 +6,11 @@
 
 ## Reporting a vulnerability
 
-**Do not open a public issue for a vulnerability.** Use one of these instead:
-
-- [Open a private security advisory](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/security/advisories/new) — preferred; it gives us a private thread and a CVE if one is warranted
-- Email `Evil0ctal1985@gmail.com`
-
-Please include the version, how the instance is deployed, and enough detail to
-reproduce. If you have a proof of concept, send it — but describe the class of
-problem in the summary rather than only attaching an exploit.
-
-You will get a first reply within a few days. This is a project maintained by one
-person in their own time, so a fix is not instant, but a report is never ignored.
-If a report turns out to be a real issue you will be credited in the advisory
-unless you ask not to be.
+Report suspected vulnerabilities privately to the DTK maintainer [LetTTGACO](https://github.com/LetTTGACO) through an existing private channel. Include the commit, deployment method, and enough detail to investigate. Keep credentials and sensitive logs out of GitHub Issues.
 
 ## Supported versions
 
-| Version | Status |
-|---|---|
-| v5 (`main`) | Supported. Fixes land here. |
-| v4 (`v4` branch) | Frozen. Security fixes only, and only for issues that are exploitable in a default install. |
-| Anything older | Unsupported. |
-
-There is no upgrade path from v4 to v5 — different schema, different
-configuration, different container layout. See the
-[v5.0.0 release notes](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/releases/tag/v5.0.0).
+Security fixes for this fork land on the [`main` branch](https://github.com/LetTTGACO/dtk/tree/main).
 
 ## What is in scope
 
@@ -53,7 +33,7 @@ something the instance's own access control says they cannot:
 
 - **What the platforms do.** Rate limiting, risk control, an endpoint that stops
   answering, a signature algorithm that changed — those are
-  [endpoint issues](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues/new?template=2-endpoint-zh.yml),
+  [endpoint issues](https://github.com/LetTTGACO/dtk/issues/new?template=2-endpoint-zh.yml),
   not vulnerabilities.
 - **Configuration you chose.** Binding the API to `0.0.0.0` on a public host with
   no proxy, publishing Postgres, reusing a secret key across installs, running
@@ -87,27 +67,11 @@ the software's, is in [Security](./documents/en/15-security.md).
 
 ## 报告安全问题
 
-**不要为安全问题开公开 issue。** 走下面两条之一：
-
-- [提交私密安全公告](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/security/advisories/new) —— 推荐，会开一个私密讨论串，够格的话还能申请 CVE
-- 发邮件到 `Evil0ctal1985@gmail.com`
-
-请写清版本号、实例是怎么部署的，以及足够复现的细节。有 PoC 就一起发，
-但摘要里请描述问题类别，不要只丢一个漏洞利用脚本。
-
-几天内会有第一次回复。这个项目由一个人用业余时间维护，所以修复不会立刻发生，
-但报告不会被无视。确认是真问题的话，会在公告里署你的名，除非你说不要。
+发现安全漏洞时，请通过已有私下渠道联系 DTK 维护者 [LetTTGACO](https://github.com/LetTTGACO)。附上提交编号、部署方式以及足够定位问题的信息。凭据和敏感日志请勿发到 GitHub Issues。
 
 ## 受支持的版本
 
-| 版本 | 状态 |
-|---|---|
-| v5（`main`） | 维护中，修复都落在这里 |
-| v4（`v4` 分支） | 已冻结。只接受安全修复，且只针对默认安装下可被利用的问题 |
-| 更早的版本 | 不再支持 |
-
-v4 到 v5 没有升级路径 —— 表结构、配置方式、容器编排全都不同。见
-[v5.0.0 发布说明](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/releases/tag/v5.0.0)。
+本项目的安全修复提交到 [`main` 分支](https://github.com/LetTTGACO/dtk/tree/main)。
 
 ## 什么算在范围内
 
@@ -125,7 +89,7 @@ v4 到 v5 没有升级路径 —— 表结构、配置方式、容器编排全�
 ## 什么不算
 
 - **平台自己的行为。** 限流、风控、某个接口不再返回数据、签名算法变了 —— 这些是
-  [接口问题](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/issues/new?template=2-endpoint-zh.yml)，
+  [接口问题](https://github.com/LetTTGACO/dtk/issues/new?template=2-endpoint-zh.yml)，
   不是漏洞。
 - **你自己选的配置。** 在公网机器上把 API 绑到 `0.0.0.0` 且不挂代理、把 Postgres 暴露出去、
   多个实例复用同一把密钥、用弱口令当管理员密码。文档写清了每一条的代价，明知代价仍然这么选，

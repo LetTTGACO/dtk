@@ -1,5 +1,5 @@
 name: 🐞 Bug report (English)
-description: Something in v5 behaves differently from what it says it does
+description: Something in DTK behaves differently from what it says it does
 title: "[Bug] "
 labels: ["type: bug", "status: triage"]
 body:
@@ -11,16 +11,13 @@ body:
         - **Do not paste credentials.** `DTK_SECRET_KEY`, database and Redis passwords, API keys,
           platform cookies, proxy URLs with a username and password in them — pasting one here
           publishes it. Replace them before you paste.
-        - **v4 is no longer maintained.** Its code lives on the
-          [`v4` branch](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/tree/v4) and only
-          security reports are accepted there. This template is for v5.
 
   - type: checkboxes
     id: preflight
     attributes:
       label: Before you file this
       options:
-        - label: I read [Troubleshooting](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/14-troubleshooting.md) and it does not cover this
+        - label: I read [Troubleshooting](https://github.com/LetTTGACO/dtk/blob/main/documents/en/14-troubleshooting.md) and it does not cover this
           required: true
         - label: I searched the existing issues, closed ones included, and this is not a duplicate
           required: true

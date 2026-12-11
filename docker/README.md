@@ -21,11 +21,13 @@ docker/
 
 ## Quick start
 
+The API container serves all 13 MCP tools at `/mcp/`. Connect with a DTK API key and give it the scopes for the tools you plan to call. Download and transcription jobs use their respective Compose profiles. See [MCP and AI agents](../documents/en/12-mcp.md).
+
 Everything here runs from a checkout, so start with one if you do not have it:
 
 ```bash
-git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
-cd Douyin_TikTok_Download_API
+git clone https://github.com/LetTTGACO/dtk.git
+cd dtk
 ```
 
 Write `.env` at the repository root next - nothing in the stack ships a default
@@ -33,6 +35,7 @@ password or key. Hex rather than base64 for the two passwords because they end
 up inside URLs, where `+` and `/` would need escaping:
 
 ```bash
+umask 077
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 cat > .env <<EOF
@@ -45,8 +48,8 @@ EOF
 ```
 
 ```bash
-docker compose -p dtk -f docker/compose.yml up -d
-docker compose -p dtk -f docker/compose.yml logs api    # prints the setup token
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml logs api    # prints the setup token
 ```
 
 `.env` is git-ignored and excluded by `.dockerignore`, so it reaches the
@@ -146,50 +149,7 @@ optional sidecars: a static Go binary on `scratch`, and a Python service with
 ONNX Runtime and a standalone ffmpeg. The transcriber image holds no models -
 they are mounted from the host - so publishing it ships nobody else's weights.
 
-Three of the four are published: the app, the downloader and, from the first
-release that includes transcription, the transcriber
-(`evil0ctal/douyin_tiktok_download_api-transcriber`). browser-rpc is not: it
-installs CloakBrowser from a pinned commit, and that pin is a security control
-that belongs to the operator.
-
-### Publishing: the `release` branch
-
-Images are built and pushed by `.github/workflows/docker-publish.yml`, and it
-watches `release` and `v*` tags — **not `main`**.
-
-That split exists because publishing on every merge gets two things wrong at
-once. The `latest` tag ends up naming whatever was pushed a few minutes ago, so
-somebody following the README pulls work in progress; and every commit spends
-several minutes of buildx and QEMU producing an image nobody asked for.
-
-`main` is still tested on every push by `ci.yml`. What became deliberate is
-publishing:
-
-```bash
-# main is green and you want it to be `latest`
-git push origin main:release
-```
-
-Fast-forward only, so `release` is always a commit that already passed CI on
-`main`. For a version people should be able to come back to, tag instead:
-
-```bash
-git tag -a v5.1.0 -m "…" && git push origin v5.1.0
-```
-
-Which tags each event produces:
-
-| Event | Tags pushed |
-|---|---|
-| push to `release` | `latest`, `release`, `sha-<40 char commit>` |
-| `v5.1.0` tag | `latest`, `5.1.0`, `5.1`, `sha-<commit>` |
-| anything else | nothing is built |
-
-`sha-<commit>` is the one to pin in a deployment: it names one build and cannot
-move under you. `latest` is for people trying the project, not for servers.
-
-A manual run (`workflow_dispatch`) defaults to build-only, so the workflow can
-be exercised without publishing anything; tick `push` to actually push.
+Build the app and the enabled sidecars from the same checkout. See [Upgrading safely](../documents/en/10-operations.md#upgrading-safely) for the rebuild and backup sequence.
 
 ### Runtime posture
 
@@ -409,9 +369,7 @@ identities on other Chrome majors and on Edge, and refused it for a query
 naming macOS, which dtk builds from a macOS identity's User-Agent.
 `/rpc/health` reports the string once a page has opened.
 
-Upgrade browser-rpc together with api and worker - they share
-`DTK_IMAGE_TAG`, and `dtkctl upgrade` moves them together; nothing checks the
-pairing at run time. An api/worker from 5.1.12 or earlier against this
+Rebuild browser-rpc, api and worker together from the same source revision. An api/worker from 5.1.12 or earlier against this
 browser-rpc fails on both platforms: its self-check asks for references under
 a fixed User-Agent, so both of its signing steps report
 `signing_reference_failed`; it reads a 409 as a browser failure, so TikTok

@@ -1,6 +1,6 @@
 # Operations
 
-> **[Douyin_TikTok_Download_API](https://github.com/Evil0ctal/Douyin_TikTok_Download_API)** —
+> **[DTK](https://github.com/LetTTGACO/dtk)** —
 > a self-hosted Douyin, TikTok and Bilibili data API: REST, MCP and a web
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/10-operations.md)
@@ -403,44 +403,30 @@ Its report is redacted at the source, so it is safe to paste into an issue. [Tro
 
 ## Upgrading safely
 
-The `migrate` service is a one-shot container that runs before `api` and `worker` start, and Alembic is idempotent, so migrations are not something you have to remember. Named volumes (`postgres-data`, `redis-data`, `backup-data`, `media-data`) survive rebuilds.
+Before upgrading, record the current commit and create a backup. Use the same project name, `.env` and profile flags as the running stack.
 
 ```bash
-# 1. Take a backup first, and check it is listed.
-docker compose -p dtk -f docker/compose.yml exec api \
+# Record the current revision and create a backup
+git rev-parse HEAD
+docker compose --env-file .env -p dtk -f docker/compose.yml exec api \
   dtk backup create -o /var/lib/dtk/backups
-docker compose -p dtk -f docker/compose.yml exec api \
+docker compose --env-file .env -p dtk -f docker/compose.yml exec api \
   dtk backup list --dir /var/lib/dtk/backups
-
-# 2. Upgrade. Installed with the script, this is the whole step - it takes
-#    a backup of its own just before migrating, too:
-./dtkctl upgrade
-#    By hand: update the checkout, then pull (published images) or build
-#    (from source) with the same --profile flags you run, and restart.
-#    A checkout the script made is on a release tag, not a branch: there,
-#    git fetch origin tag v5.1.7 && git checkout --detach v5.1.7
-git pull
-export COMPOSE_ENV_FILES=.env
-docker compose -p dtk -f docker/compose.yml pull api worker   # or: build
-docker compose -p dtk -f docker/compose.yml build browser-rpc # with --profile browser
-docker compose -p dtk -f docker/compose.yml up -d --wait
-
-# 3. Confirm.
-curl -fsS http://127.0.0.1:8000/readyz
-docker compose -p dtk -f docker/compose.yml logs --tail 50 migrate
 ```
 
-`up -d --wait` returns when the healthchecks pass, and `api`'s healthcheck is readiness, so a green return means the API can actually serve. If the migrate container exited non-zero, `api` and `worker` will not have started — that is `service_completed_successfully` doing its job, and the migrate log says why.
+Copy the archive off the host as described in [Creating a backup](#creating-a-backup). To preserve the identity pool for a restore to the same deployment, add `--include-identities` and keep the original `DTK_SECRET_KEY` available.
 
-Points worth knowing before you upgrade:
+```bash
+# From the existing LetTTGACO/dtk checkout
+git pull --ff-only
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --build --wait
+curl -fsS http://127.0.0.1:8000/readyz
+docker compose --env-file .env -p dtk -f docker/compose.yml logs --tail 50 migrate
+```
 
-- **Keep `DTK_SECRET_KEY` unchanged.** Changing it makes every stored cookie jar and proxy URL undecryptable and every existing archive unrestorable. If it must be rotated, retire the affected identities and re-import or re-mint them.
-- **The version is not yours to edit when the script installed it.** `./dtkctl upgrade` moves the checkout to the release's tag first, and writes `DTK_IMAGE_TAG` into `.env` only once the new images are on the machine and the migrations have run, never before. Until the restart, any failure — or Ctrl-C — puts the checkout and `.env` back as they were and leaves the running version running; it says `Put back: ...` when it does. Just before the migrations it takes a backup with `dtk backup create` into the backup volume, if the API is running; a failed backup stops the upgrade, and `./dtkctl upgrade 5.1.7 --no-backup` skips it. By hand, `DTK_IMAGE_TAG=latest` needs no edit; a pin is moved in `.env` before the pull.
-- **Roll back by tag, not by database.** Migrations move forward; there is no downgrade path documented here. If a release misbehaves, go back to the previous version - `./dtkctl upgrade 5.1.5`, or the old pin by hand. That works only if the previous version has every migration the database has had: `./dtkctl upgrade` checks, and refuses one that does not before it pulls anything. Past such a migration the way back is a new install of the previous version (`DTK_VERSION=5.1.5`) with the backup from step 1, taken while that version was running, restored into it — under the same `DTK_SECRET_KEY`, as in [the restore drill](#a-restore-drill) — since a restore fills gaps rather than reverting.
-- **`build`, `pull` and `up` only touch the services in the active profiles.** If you deploy with `--profile browser`, `--profile downloader` or `--profile transcriber`, repeat those flags on every command, and name `downloader` and `transcriber` on the pull. Compose reads the file rather than the running stack, so without them nothing updates `browser-rpc`, `downloader` or `transcriber`: they keep serving the old image while `api` and `worker` move forward, and nothing warns you. [Installation and deployment](./02-installation.md) has the flags in full.
-- **Browser images are pinned deliberately.** `CLOAKBROWSER_COMMIT` is a build argument that `docker/compose.yml` defaults to the revision the checkout's browser dependencies were verified with, so the pin moves with `git pull`; when it moves, the browser rebuild downloads a new Chromium and takes several minutes. It identifies exactly one revision; several unrelated repositories publish identically described "cloakbrowser" projects, so a floating tag would not identify any particular software. To use another one, set it on purpose and re-check signing afterwards — like the published address it is compose interpolation, read from `docker/.env` or your shell, not from the repository-root `.env`, unless `COMPOSE_ENV_FILES=.env` points compose there as above. A value set that way stays put while the checkout moves: `./dtkctl upgrade` takes out one this project wrote into `.env` itself and warns about one you chose; by hand, delete a line copied from an older `.env.example`. The image itself is rebuilt on every upgrade, because its code comes from the checkout.
-- **Watch for version drift** on `/system` after an upgrade: the Chromium major that produces signatures and the wreq TLS profile major that replays fingerprints have to agree.
-- **Scale by restarting workers, not by editing intervals.** `docker compose -p dtk -f docker/compose.yml up -d --scale worker=4`.
+Repeat any active `--profile browser`, `--profile downloader` and `--profile transcriber` flags before `up`. Use your configured port in the readiness check. Compose runs `migrate` before starting the API and worker, and named volumes retain the data. If startup fails, check the migration log before retrying.
+
+To roll back after a schema change, build the previous commit in a separate Compose project with the original `DTK_SECRET_KEY`, then restore the backup taken before the upgrade. See [A restore drill](#a-restore-drill).
 
 ## Capacity planning: identities and workers
 
