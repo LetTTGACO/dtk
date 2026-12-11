@@ -62,6 +62,7 @@ const NUMBER_ID = /^[0-9]{1,32}$/
 const RUNNING = ['queued', 'running']
 const FIVE_MINUTES_SECONDS = 5 * 60
 const MAX_CUSTOM_MINUTES = Math.floor(2_147_483_647 / 60)
+const PREVIEW_WORK_LIMIT = 3
 
 function Works({ items }: { items: Item[] }) {
   const { t } = useTranslation('console')
@@ -74,6 +75,33 @@ function Works({ items }: { items: Item[] }) {
       </li>)}
     </ul>
   ) : <p className="u-muted">{t('collectionSubscriptions.emptyWorks')}</p>
+}
+
+function CollectionPreview({ items }: { items: Item[] }) {
+  const { t } = useTranslation('console')
+  const shown = items.slice(0, PREVIEW_WORK_LIMIT)
+  const count = items.length
+
+  return (
+    <section className={styles.collectionPreview}>
+      <header className={styles.previewHeader}>
+        <h3>{t('collectionSubscriptions.previewTitle')}</h3>
+        {count > 0 && <p className={`${styles.previewCount} u-xs u-muted`}>{count > shown.length
+          ? t('collectionSubscriptions.previewCount', { count, shown: shown.length })
+          : t('collectionSubscriptions.foundWorks', { count })}</p>}
+      </header>
+      {count > 0 ? <ol className={styles.previewWorks}>
+        {shown.map(item => {
+          const title = item.title || item.content_id
+          return <li key={item.content_id}>
+            <a className={styles.previewWork} href={item.web_url} target="_blank" rel="noreferrer" title={title}>
+              {title}
+            </a>
+          </li>
+        })}
+      </ol> : <p className="u-muted">{t('collectionSubscriptions.emptyPreview')}</p>}
+    </section>
+  )
 }
 
 function SubscriptionEditor({ listing, editing, onClose, onSaved }: {
@@ -286,8 +314,7 @@ function SubscriptionEditor({ listing, editing, onClose, onSaved }: {
           }} /> : <p>{tr(signedIn ? 'emptyAccountFolders' : 'emptyFolders')}</p>)}
         {lookupError && <p role="alert">{lookupError.message}</p>}
         {preview && <>
-          <p>{t('collectionSubscriptions.foundWorks', { count: preview.items.length })}</p>
-          <Works items={preview.items} />
+          <CollectionPreview items={preview.items} />
           {duplicate && <p role="alert">{tr('duplicate')}</p>}
         </>}
       </div>}
