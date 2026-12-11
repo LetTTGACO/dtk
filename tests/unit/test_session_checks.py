@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from dtk.core.types import Platform
-from dtk.ops.probes import read_session
+from dtk.ops.probes import _read_douyin_account, read_session
 
 # TikTok, logged in. From a browser with a live session, with the account id
 # replaced - it is the one field this payload carries that identifies a real
@@ -112,3 +112,17 @@ def test_a_platform_that_refuses_is_not_a_platform_that_signed_you_out() -> None
     assert read_session(Platform.DOUYIN, {"status_code": 8})[2] == "refused"
     assert read_session(Platform.TIKTOK, {"message": "error"})[2] == "refused"
     assert read_session(Platform.TIKTOK, "not json at all")[2] == "refused"
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"status_code": 0, "user": {"uid_str": "123", "uid": 124}}, (True, "123", "live")),
+        ({"data": {"status_code": 0, "user": {"uid": 123}}}, (True, "123", "live")),
+        ({"status_code": 8}, (False, None, "signed_out")),
+        ({"status_code": 0, "user": None}, (False, None, "signed_out")),
+        (DOUYIN_GUEST, (False, None, "refused")),
+    ],
+)
+def test_douyin_self_profile_distinguishes_signed_in_accounts(payload, expected) -> None:
+    assert _read_douyin_account(payload)[:3] == expected

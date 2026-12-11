@@ -102,8 +102,6 @@ async def transcribe(
                 state=state,
                 text=text or None,
                 model="test-model",
-                normalization_requested=True,
-                normalization_applied=state == "done",
                 source_name="video.mp4",
                 source_sha256="a" * 64,
                 source_bytes=4096,

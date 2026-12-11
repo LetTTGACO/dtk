@@ -7,6 +7,7 @@ import { Button } from './Button'
 import { CodeBlock } from './CodeBlock'
 import { EmptyState } from './EmptyState'
 import { LanguageSwitcher } from './LanguageSwitcher'
+import { Logo } from './Logo'
 import { ThemeToggle } from './ThemeToggle'
 import shell from './shell.module.css'
 
@@ -53,7 +54,10 @@ function BoundaryFallback({ error, fullScreen }: { error: Error; fullScreen: boo
     <div className={shell.centered}>
       <div className={cn(shell.centeredPanel, 'u-stack')}>
         <div className="u-row-between">
-          <span className="u-mono u-secondary">{t('common:app.name')}</span>
+          <span className="u-row u-mono u-secondary">
+            <Logo size={22} />
+            {t('common:app.name')}
+          </span>
           <span className="u-row">
             <LanguageSwitcher />
             <ThemeToggle />

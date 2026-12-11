@@ -37,14 +37,6 @@ import {
 
 import styles from './Transcriptions.module.css'
 
-interface Normalization {
-  requested: boolean
-  applied: boolean
-  engine: string | null
-  failure_policy: string | null
-  error: string | null
-}
-
 interface Source {
   name: string
   sha256: string
@@ -73,7 +65,6 @@ interface TranscriptionRow {
   text?: string | null
   duration_ms: number | null
   model: string
-  normalization: Normalization
   source: Source
   error: string | null
   created_at: string
@@ -96,7 +87,7 @@ const LIST_KEY = ['transcriptions'] as const
 const PAGE_SIZE = 100
 const LIVE = new Set<TranscriptionState>(['queued', 'running'])
 /** The sidecar's stage names, which are identifiers and are translated here. */
-const STAGES = new Set(['queued', 'decode', 'vad', 'asr', 'punctuation', 'normalization'])
+const STAGES = new Set(['queued', 'decode', 'vad', 'asr'])
 
 function isLive(row: TranscriptionRow | undefined): boolean {
   return row !== undefined && LIVE.has(row.state)
@@ -311,17 +302,6 @@ export default function Transcriptions() {
         defaultHidden: true,
         cell: (row) => row.model,
         sortValue: (row) => row.model,
-      },
-      {
-        id: 'normalization',
-        header: t('transcriptions.column.normalization'),
-        width: '130px',
-        cell: (row) =>
-          row.normalization.requested
-            ? row.normalization.applied
-              ? t('transcriptions.normalization.applied')
-              : t('transcriptions.normalization.requested')
-            : t('transcriptions.normalization.off'),
       },
       {
         id: 'created',

@@ -43,29 +43,16 @@
   text-decoration: none;
 }
 
-.brand:hover .brandMark {
-  color: var(--accent-hover);
-}
-
 /* Already home. The row stays quiet rather than looking like a dead link. */
 .brandActive {
   cursor: default;
 }
 
-/*
- * The mark gets the whole box rather than sitting inside a filled tile.
- *
- * It was a 22px accent square with a 15px glyph in it, and at that size the
- * braces and the arrow ran together into a smudge. A line drawing needs its
- * strokes far enough apart to stay separate, and the cheapest way to buy that
- * is to stop spending a third of the box on padding.
- */
 .brandMark {
   width: 24px;
   height: 24px;
   display: grid;
   place-items: center;
-  color: var(--accent);
   flex: none;
 }
 
@@ -395,14 +382,7 @@
  * groups above are places you work, and this is the colophon. It sits at the
  * bottom for the same reason a colophon does.
  */
-/*
- * The pinned foot of the navigation: About, then who pays for this.
- *
- * It carries the separator from the scrolling list above, so neither child has
- * to. A border on either of them would be worse than no border: both get a
- * rounded hover background, and a full-width rule cutting across the top of a
- * rounded highlight is a seam, not a division.
- */
+/* The border separates the pinned link from the scrolling navigation. */
 .pinned {
   flex: none;
   padding: var(--space-2);

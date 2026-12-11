@@ -59,6 +59,7 @@ from dtk.models import Author, Content, Page
 from dtk.ops import webhooks
 from dtk.services import archive, snapshots, tasks
 from dtk.services.fetch import Explanation, FetchContext, FetchResult, FetchService
+from dtk.urls import ResourceKind, identify
 from dtk.worker import parsing, registry
 from dtk.worker.ops import OperationRunner
 
@@ -591,6 +592,27 @@ class TaskWorker:
         if named:
             return await parsing.complete(run.endpoint, run.params, fetcher, extra_hosts=hosts)
 
+        if run.params.get("video_target_only") is True:
+            target = await parsing.resolve_link(url, fetcher, extra_hosts=hosts)
+            if target.resource is not ResourceKind.VIDEO or not target.url:
+                raise InvalidParam("the link did not resolve to a video")
+            return self.PARSE_ENDPOINT, {"url": target.url}
+
+        if run.params.get("describe_url") is True:
+            target = await parsing.resolve_link(url, fetcher, extra_hosts=hosts)
+            if target.platform != identify(url).platform:
+                raise InvalidParam("the short link resolved to a different platform")
+            endpoint, params = parsing.to_call(target)
+            assert target.platform is not None
+            return endpoint, {
+                **params,
+                "_parsed_url": {
+                    "platform": target.platform.value,
+                    "resource": target.resource.value,
+                    "url": target.url,
+                },
+            }
+
         endpoint, resolved = await parsing.plan(url, fetcher, extra_hosts=hosts)
         # Pass through anything the caller also set, such as include_raw.
         extra = {k: v for k, v in run.params.items() if k != "url"}
@@ -707,9 +729,16 @@ class TaskWorker:
         # no signature and no token bucket, so the endpoint registry has nothing
         # to say about them and would reject them as unknown.
         if self._operations is not None and self._operations.handles(run.endpoint):
+            if run.endpoint.startswith("collection."):
+                return await self._operations.run(
+                    run.endpoint, {**run.params, "_task_id": str(run.id)}
+                )
             return await self._operations.run(run.endpoint, dict(run.params))
 
         endpoint, params = await self._resolve_endpoint(run)
+        if endpoint == self.PARSE_ENDPOINT:
+            return params
+        parsed_url = params.pop("_parsed_url", None)
         params = await self._resolve_author_handle(endpoint, params, run)
         call = registry.resolve(endpoint, params, config)
         parsed: list[Any] = []
@@ -775,9 +804,12 @@ class TaskWorker:
                 if not _names_a_later_part(params):
                     await self._archive(session, parsed[-1], config)
 
-        return _result_payload(
+        answer = _result_payload(
             call.definition.name, call.platform, result, pinned=ctx.identity_id is not None
         )
+        if parsed_url is not None:
+            answer["meta"]["parsed_url"] = parsed_url
+        return answer
 
     async def _record_snapshots(self, session: AsyncSession, parsed: Any, config: Config) -> None:
         """Fold a successful parse into the metric history.

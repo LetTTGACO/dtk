@@ -4,7 +4,7 @@
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/03-configuration.md)
 
-读完本文，你会知道哪些配置需要重启、哪些不需要，如何从控制台、命令行或 API 三个入口读取和修改不需要重启的那些，以及配置表里全部 65 个配置项各自的作用。
+读完本文，你会知道哪些配置需要重启、哪些不需要，如何从控制台、命令行或 API 三个入口读取和修改不需要重启的那些，以及配置表里全部运行时配置项各自的作用。
 
 ## 两层配置
 
@@ -60,7 +60,6 @@
 | `DTK_TRANSCRIBER_URL` | 空 | 转写 sidecar 的地址，例如 `http://transcriber:9200`。留空则关闭转写，此时 `POST /api/v1/transcriptions` 返回 501 并说明怎么打开。 |
 | `DTK_TRANSCRIBER_TOKEN` | 空 | 该 sidecar 的共享密钥，以 `X-Transcriber-Token` 发送；留空表示 sidecar 不做任何校验。两侧必须一致。 |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | worker 等一次转写最多等多久。sidecar 也读这个变量作为解码时限，所以两边会一起放弃。 |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | 数字规范化失败时怎么办：`fallback` 保留未规范化的文本，`fail` 让这次转写失败。两侧都读。 |
 
 以下由进程或容器 entrypoint 直接读取，不在上面那个类里：
 
@@ -140,7 +139,6 @@ DTK_BIND_HOST=0.0.0.0 docker compose -p dtk -f docker/compose.yml up -d
 | `DTK_TRANSCRIBER_JOB_HISTORY` | `64` | 保留多少个已结束的任务，好让重启后的 worker 还能取回结果。不会低于并发数加队列数。 |
 | `DTK_TRANSCRIBER_PROGRESS_LOG_SECONDS` | `30` | 运行中的任务多久打一次进度日志。最小 5。 |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | 单个文件 ffmpeg 解码的时间上限，最小 60。worker 也读这个变量。 |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` 或 `fail`。其他值会让 sidecar 保持 unhealthy，而不是去猜。 |
 
 ## 修改一个运行时配置
 
@@ -247,7 +245,7 @@ curl -X PUT http://127.0.0.1:8000/api/v1/admin/settings/cache.content_ttl \
 
 ## 运行时配置完整参考
 
-全部 65 个键，按前缀分组。默认值与代码声明完全一致。
+全部键，按前缀分组。默认值与代码声明完全一致。
 
 ### `sched` — 调度（7 项）
 
@@ -391,12 +389,6 @@ curl -X PUT http://127.0.0.1:8000/api/v1/admin/settings/cache.content_ttl \
 | `notify.enabled` | `False` | 告警发送总开关。关闭后告警仍会记录，但不会发出。 | 确认某个通道可用之后再打开。 |
 | `notify.channels` | `[]` | 告警的投递目标：一个描述列表，每项包含 `type`、`url`，以及可选的 `language`、`name`、`enabled`。支持的类型有 `webhook`、`bark`、`wecom`、`dingtalk`、`telegram` 与 `smtp`；`telegram` 用 `token` 和 `chat_id` 而不是 URL，`smtp` 需要 `host`、`sender` 与收件人。某一条格式错误只会被跳过并记录日志，不会连累其他通道。 | 增加或迁移通道时。里面的凭证读取时掩码、写入时保留，但目标发生变化的通道不会继承旧凭证。 |
 | `notify.language` | `'en'` | 告警文本使用的语言；未单独指定语言的通道会使用它。 | 中文值班就设为 `zh`。 |
-
-### `system` — 系统（1 项）
-
-| 键 | 默认值 | 作用 | 什么时候需要改 |
-| --- | --- | --- | --- |
-| `system.check_updates` | `True` | 控制台是否检查新版本：登录后每个浏览器每天一次，另外可以在系统信息页手动检查。请求由你的浏览器发往 GitHub，服务端从不外联，所以它不携带任何关于这套部署的信息。 | 断网环境里关掉。 |
 
 ### `demo` — 公开演示（2 项，其中一项敏感）
 

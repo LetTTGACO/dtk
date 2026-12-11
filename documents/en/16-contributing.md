@@ -371,7 +371,7 @@ Identifiers are not prose and are exempt by pattern: `SCREAMING_CASE` codes, dot
 
 ### Colours come from tokens
 
-No hex literal in `.ts` or `.tsx`. `local/no-raw-hex-color` fails the build on one there, in a string or in a template literal, and `tests/unit/test_repo_hygiene.py` sweeps the same files as a backstop. ESLint never parses CSS here, so a hex literal in a `.module.css` is held by convention rather than by a check — the one deliberate exception in the tree is the white tile behind the sponsor mark, which is commented where it sits. Use `var(--accent)`, `var(--danger)`, `var(--bg-raised)`.
+No hex literal in `.ts` or `.tsx`. `local/no-raw-hex-color` fails the build on one there, in a string or in a template literal, and `tests/unit/test_repo_hygiene.py` sweeps the same files as a backstop. ESLint never parses CSS here, so a hex literal in a `.module.css` is held by convention rather than by a check. Use `var(--accent)`, `var(--danger)`, `var(--bg-raised)`.
 
 Both themes are complete implementations rather than a base plus a filter, and `tests/unit/test_repo_hygiene.py` asserts that the dark and light blocks define exactly the same token names. A token defined in one and not the other breaks precisely one theme, quietly, in one colour.
 

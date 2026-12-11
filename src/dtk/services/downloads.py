@@ -29,6 +29,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Final
 
 from sqlalchemy import delete, func, literal, or_, select, tuple_, update
@@ -40,6 +41,7 @@ from dtk.db.base import affected
 from dtk.db.models import ArchivedContent, MediaDownload, Transcription
 from dtk.media import domains
 from dtk.media import plan as planner
+from dtk.ops import capacity
 from dtk.services.archive import LIKE_ESCAPE, escape_like
 
 log = get_logger(__name__)
@@ -170,9 +172,9 @@ def _payload(
         "id": download.id.hex,
         "platform": row.platform,
         "author_uid": row.author_uid,
-        # The last path segment, which is how the sidecar names the directory
-        # - so a later part has to be spelt here the way `directory_of` does.
-        "content_id": _segment(row.content_id, download.part),
+        # The sidecar writes under the persisted segment, including any part
+        # or revision suffix. The metadata keeps the canonical content ID.
+        "content_id": download.directory.rsplit("/", 1)[-1],
         "domains": sorted(domains.MEDIA_DOMAINS_BY_PLATFORM.get(platform, frozenset())),
         "user_agent": planner.USER_AGENT,
         "referer": planner.REFERER.get(platform, ""),
@@ -217,7 +219,12 @@ def _same_part(part: int | None) -> Any:
 
 
 async def existing_for(
-    session: AsyncSession, platform: str, content_id: str, part: int | None = None
+    session: AsyncSession,
+    platform: str,
+    content_id: str,
+    part: int | None = None,
+    *,
+    verify_files: bool = False,
 ) -> tuple[MediaDownload | None, MediaDownload | None]:
     """The live download for this post, and the newest stored one.
 
@@ -255,10 +262,37 @@ async def existing_for(
         .all()
     )
     live = next((row for row in rows if row.state in LIVE_STATES), None)
-    stored = next(
-        (row for row in rows if row.state == "done" and row.files_removed_at is None), None
-    )
+    if verify_files:
+        stored = next((row for row in rows if available_files(row)), None)
+    else:
+        stored = next(
+            (row for row in rows if row.state == "done" and row.files_removed_at is None), None
+        )
     return live, stored
+
+
+def stored_file_path(row: MediaDownload, name: str) -> Path | None:
+    root = Path(capacity.MEDIA_PATH).resolve()
+    try:
+        target = (root / row.directory / name).resolve()
+        target.relative_to(root)
+        return target if target.is_file() else None
+    except (ValueError, OSError, RuntimeError):
+        log.warning("media.path_unavailable", download_id=str(row.id))
+        return None
+
+
+def available_files(row: MediaDownload) -> list[dict[str, Any]]:
+    if row.state not in ("done", "partial") or row.files_removed_at is not None:
+        return []
+    return [
+        entry
+        for entry in row.files or []
+        if isinstance(entry, dict)
+        and entry.get("state") == "done"
+        and isinstance(entry.get("name"), str)
+        and stored_file_path(row, entry["name"]) is not None
+    ]
 
 
 async def create(
@@ -335,7 +369,10 @@ async def adopt(session: AsyncSession, download: MediaDownload, row: ArchivedCon
     if download.author_uid:
         return
     download.author_uid = row.author_uid
-    download.directory = directory_of(row, download.part)
+    # Preserve the revision suffix of an isolated download when leaving _pending.
+    revision = f"-r{download.id.hex}"
+    suffix = revision if download.directory.endswith(revision) else ""
+    download.directory = directory_of(row, download.part) + suffix
     await session.flush()
 
 

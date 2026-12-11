@@ -12,13 +12,17 @@ fakes instead of PostgreSQL and Redis.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from dtk.core.config import Config
 from dtk.core.types import Platform, TaskState
+
+if TYPE_CHECKING:
+    from dtk.mcp.materials import ServiceMaterials
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +43,8 @@ class TaskOutcome:
     #: Sent as one named identity: its result is that session's private view,
     #: and collecting it costs what naming the identity costs.
     pinned: bool = False
+    source_url: str | None = None
+    is_demo: bool = False
 
     @property
     def settled(self) -> bool:
@@ -67,6 +73,14 @@ class TaskGateway(Protocol):
         """
         ...
 
+    async def submit_short_link(
+        self,
+        url: str,
+        *,
+        config: Config,
+        requested_by: uuid.UUID | None,
+    ) -> str: ...
+
     async def wait(self, task_id: str, seconds: float) -> TaskOutcome | None:
         """Block up to ``seconds``. ``None`` means it is still running."""
         ...
@@ -74,38 +88,6 @@ class TaskGateway(Protocol):
     async def result(self, task_id: str) -> TaskOutcome:
         """Look up a task without waiting. Raises ``TaskNotFound``."""
         ...
-
-
-class TranscriptionGateway(Protocol):
-    async def start(
-        self,
-        download_id: str,
-        *,
-        normalize: bool,
-        refresh: bool,
-        requested_by: Any | None,
-        is_demo: bool = False,
-    ) -> tuple[dict[str, Any], str | None]: ...
-
-    async def get(self, transcription_id: str) -> dict[str, Any]: ...
-
-    async def progress(self, transcription_id: str) -> dict[str, Any] | None: ...
-
-
-class DownloadGateway(Protocol):
-    async def start(
-        self,
-        *,
-        url: str | None,
-        platform: Platform | None,
-        content_id: str | None,
-        skip_existing: bool,
-        requested_by: Any | None,
-        is_demo: bool,
-        part: int | None = None,
-    ) -> dict[str, Any]: ...
-
-    async def get(self, download_id: str) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +220,7 @@ class McpContext:
     history: HistoryReader
     config: Callable[[], Config] = _default_config
     authorize: PlatformAuthorizer = _allow_any_platform
-    downloads: DownloadGateway | None = None
-    transcriptions: TranscriptionGateway | None = None
+    materials: ServiceMaterials | None = None
 
     @property
     def tool_timeout(self) -> float:
@@ -253,7 +234,6 @@ class McpContext:
 
 
 __all__ = [
-    "DownloadGateway",
     "EndpointHealth",
     "HistoryPoint",
     "HistoryReader",
@@ -263,5 +243,4 @@ __all__ = [
     "PoolSnapshot",
     "TaskGateway",
     "TaskOutcome",
-    "TranscriptionGateway",
 ]

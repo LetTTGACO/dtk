@@ -23,6 +23,7 @@ import { cn } from '@/lib/cn'
 import { libraryAuthorHref, libraryPostHref } from '@/lib/contentLinks'
 import { paths } from '@/lib/endpoints'
 import { POLL } from '@/lib/query'
+import { intervalChoices } from '@/lib/scanIntervals'
 import { TargetError, resolveLink } from '@/lib/targets'
 import { PLATFORMS, type Platform } from '@/lib/types'
 
@@ -49,8 +50,6 @@ const WATCHLIST_KEY = ['admin', 'watchlist'] as const
 const KINDS = ['author', 'content'] as const
 type Kind = (typeof KINDS)[number]
 
-/** Intervals worth offering. Anything below the server's floor is refused. */
-const INTERVALS = [900, 3600, 6 * 3600, 12 * 3600, 24 * 3600] as const
 /** What the form starts on until the server says what its default is. */
 const FALLBACK_INTERVAL = 6 * 3600
 
@@ -81,20 +80,6 @@ const PLACEHOLDER: Readonly<Record<Platform, Record<Kind, string>>> = {
  * has a `/` or a `.` in it, and share text has spaces.
  */
 const BARE_ID = /^[\w-]+$/
-
-/**
- * The intervals a menu should offer: the standard ones the server accepts,
- * and the one the form holds. The default sat outside the menu whenever the
- * server's floor was above six hours, so the menu showed its first option and
- * the form submitted a value that was not on it.
- *
- * `current` is listed whatever the floor: an entry made before the floor was
- * raised keeps its interval, and its edit menu has to show what it has.
- */
-function intervalChoices(floor: number, current: readonly number[]): number[] {
-  const allowed = INTERVALS.filter((seconds) => seconds >= floor)
-  return [...new Set([...allowed, ...current])].sort((a, b) => a - b)
-}
 
 interface WatchRow {
   id: string

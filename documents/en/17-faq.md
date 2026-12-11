@@ -69,13 +69,7 @@ Two things this licence does **not** do, and both matter here:
   author over the author's code. It says nothing about Douyin's, TikTok's or
   Bilibili's terms, and it cannot.
 - **It is not a support contract.** Nobody owes you an answer; see "Getting
-  help, reporting a bug and sponsoring" below for what does work.
-
-The author has a request attached to the commercial permission — if you make
-money from this, consider sponsoring rather than only taking. It is written in
-the README and shown on the console's About page as a request, explicitly
-labelled as separate from the licence, because running the two together would
-overstate the licence and understate the ask. Declining it costs you nothing.
+  help and reporting a bug" below for support options.
 
 ## Accounts, cookies and bans
 
@@ -491,8 +485,6 @@ No. The server makes no such request on its own, and each place one could leave 
 
 | Outbound request | Default | Notes |
 | --- | --- | --- |
-| Update check | `system.check_updates` is `true` | The console asks the GitHub releases API from **your browser**, once a day after sign-in and when you click "Check now", never from the server, so it carries nothing about the deployment. Turn it off on an air-gapped box |
-| Sponsor logo | Served from your own instance | A 16 KB local copy, so loading the console does not tell a third party that your deployment exists |
 | Geo probe | `ipinfo.io` through the identity's proxy, at mint time | Set `DTK_BROWSER_GEO_PROBE_URL` empty to disable it |
 | Task callbacks | `security.enable_task_webhook` is `false` | And when enabled, the URL must be `https` and must not resolve to a private or loopback address, because a caller-supplied callback URL is a request-forgery vector |
 
@@ -557,13 +549,7 @@ buy here — the software is built to run on a machine you control, which is als
 the only place your `DTK_SECRET_KEY`, your identities and your proxies should
 live.
 
-If you would rather buy data than run a scraper, the project's sponsor
-[TikHub.io](https://www.tikhub.io/) sells hosted social-data APIs commercially.
-That is a paid third-party service, disclosed as the sponsor here and labelled as
-such in the console; it is not run by this project and this project makes no
-claim about it.
-
-## Getting help, reporting a bug and sponsoring
+## Getting help and reporting a bug
 
 ### How do I get support?
 
@@ -597,20 +583,6 @@ account.
 Worth reporting specifically, because they usually mean the platform moved rather
 than that you configured something wrong: `UPSTREAM_CHANGED`, and any
 `signature.refused` or `signature.rejected` rule name showing up on the Logs page.
-
-### How do I sponsor the project?
-
-Through [GitHub Sponsors](https://github.com/sponsors/evil0ctal).
-Cryptocurrency addresses for
-Solana, Tron (TRC20), Ethereum (ERC20), BNB Smart Chain (BEP20) and Bitcoin are
-listed in the README and on the console's About page — copy them from there
-rather than from anywhere else, and **send only on the network an address is
-listed under**, because a transfer on the wrong chain cannot be recovered by
-anybody.
-
-Sponsorship of the *project* (the logo placement in the README and console) is a
-separate arrangement from supporting the *person* who maintains it; the README
-keeps them in separate sections for that reason.
 
 ## Glossary
 

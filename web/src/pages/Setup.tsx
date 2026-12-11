@@ -13,6 +13,7 @@ import {
   ErrorState,
   Input,
   LanguageSwitcher,
+  Logo,
   PageHeader,
   Select,
   StatusBadge,
@@ -110,7 +111,10 @@ export default function Setup() {
       <div className={shell.centeredPanel} style={{ maxWidth: '760px' }}>
         <div className="u-page">
           <div className="u-row-between">
-            <span className="u-mono u-secondary">{t('common:app.name')}</span>
+            <span className="u-row u-mono u-secondary">
+              <Logo size={22} />
+              {t('common:app.name')}
+            </span>
             <span className="u-row">
               <LanguageSwitcher />
               <ThemeToggle />

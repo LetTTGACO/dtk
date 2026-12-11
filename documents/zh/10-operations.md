@@ -49,7 +49,7 @@ docker compose -p dtk -f docker/compose.yml ps
 
 运行时配置存在数据库里，不在 `.env` 里。控制台页面是 `/settings`，按 key 前缀分组：signing、cache、snapshot、archive、media、watchlist、capacity、retention、demo、api、security、notify、system，前缀不在列表里的归到 `other`。调度器和身份池相关的 key（`sched.*`、`pool.*`）刻意不在这里——它们在 `/scheduler` 页面，和它们作用的那个池放在一起，每个平台的低水位和目标值在那里作为一张表格统一编辑。
 
-搜索框按 key 和说明文字筛选，**只看已覆盖的** 则只留下数据库覆盖的那些行。有几个 key 仍留在各自的分组里，但不在这里编辑，而是指向真正编辑它的地方：`demo.enabled` 指向本页顶部的演示模式卡片，`notify.*` 指向通知页，`api.public_endpoints` 指向接口访问控制页，`system.check_updates` 指向系统信息页。对这几个 key，通用的行编辑器不只是多余，而是会出错：用一个普通开关切换 `demo.enabled`，会把唯一一次带回演示账号密码和 Key 的响应扔掉；`notify.channels` 是一个对象列表，以前会显示成 `[object Object]`，保存时还会原样写回去，盖掉所有渠道。其他由对象组成的列表值一律只读显示。角色用不了的保存、取消和重置按钮根本不会画出来。
+搜索框按 key 和说明文字筛选，**只看已覆盖的** 则只留下数据库覆盖的那些行。有几个 key 仍留在各自的分组里，但不在这里编辑，而是指向真正编辑它的地方：`demo.enabled` 指向本页顶部的演示模式卡片，`notify.*` 指向通知页，`api.public_endpoints` 指向接口访问控制页。对这几个 key，通用的行编辑器不只是多余，而是会出错：用一个普通开关切换 `demo.enabled`，会把唯一一次带回演示账号密码和 Key 的响应扔掉；`notify.channels` 是一个对象列表，以前会显示成 `[object Object]`，保存时还会原样写回去，盖掉所有渠道。其他由对象组成的列表值一律只读显示。角色用不了的保存、取消和重置按钮根本不会画出来。
 
 每一行都会标明**来源**，这是这个页面上最有用的一件事：
 

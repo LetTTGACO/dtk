@@ -97,6 +97,19 @@ export const paths = {
     pause: `${API_V1}/admin/watchlist/pause`,
     byId: (id: string) => `${API_V1}/admin/watchlist/${encodeURIComponent(id)}`,
   },
+  collectionSubscriptions: {
+    list: `${API_V1}/admin/collection-subscriptions`,
+    folders: `${API_V1}/admin/collection-subscriptions/folders`,
+    preview: `${API_V1}/admin/collection-subscriptions/preview`,
+    byId: (id: string) => `${API_V1}/admin/collection-subscriptions/${encodeURIComponent(id)}`,
+    scan: (id: string) => `${API_V1}/admin/collection-subscriptions/${encodeURIComponent(id)}/scan`,
+    channels: `${API_V1}/admin/collection-subscriptions/channels`,
+    channel: (id: string) => `${API_V1}/admin/collection-subscriptions/channels/${encodeURIComponent(id)}`,
+    testChannel: (id: string) => `${API_V1}/admin/collection-subscriptions/channels/${encodeURIComponent(id)}/test`,
+    retryDelivery: (id: string, eventId: string) =>
+      `${API_V1}/admin/collection-subscriptions/${encodeURIComponent(id)}/processing/${encodeURIComponent(eventId)}/retry`,
+    platformFolders: (platform: string) => `${API_V1}/${encodeURIComponent(platform)}/user/collections`,
+  },
   downloads: {
     list: `${API_V1}/downloads`,
     create: `${API_V1}/downloads`,

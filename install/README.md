@@ -216,7 +216,7 @@ any of them stops the script; it does not take the default and carry on.
    Reinstall) in the menu.
 4. **Media downloads.** Small and cheap. On by default.
 5. **Offline transcription.** Turns stored videos into text on this machine:
-   about 1 GiB of RAM, two cores while it works, a 1.1 GB image and 500 MB of
+   about 1 GiB of RAM, two cores while it works, a 1.1 GB image and 242 MB of
    models. Off by default, and off with `--yes` unless `DTK_ENABLE_TRANSCRIBER=1`.
    It is not offered without media downloads (it transcribes what they stored)
    or on a single core, and under 4 GiB of RAM a yes comes with a reminder to
@@ -258,13 +258,13 @@ any of them stops the script; it does not take the default and carry on.
   pull.
 - **Fetches the transcription models if you want transcription and do not have
   them.** The model directory defaults to `models/funasr-onnx` inside the
-  install directory. One that already holds the ten runtime files is used as it
-  is; one that holds other things and no `asr`, `vad` or `punc` is refused;
-  otherwise it offers to download them from ModelScope (about 500 MB),
+  install directory. One that already holds the seven runtime files is used as it
+  is; one that holds other things and no `sensevoice` or `vad` is refused;
+  otherwise it offers to download them from ModelScope (about 242 MB),
   pinned to the commits in
   [Preparing the FunASR ONNX models](../documents/en/18-funasr-models.md), and
   checks every file against its SHA-256. Permissions are changed on that
-  directory and its `asr`, `vad` and `punc` only, never recursively on whatever
+  directory and its `sensevoice` and `vad` only, never recursively on whatever
   was typed. If the models cannot be fetched, or the
   published transcriber image cannot be pulled — a release from before
   transcription has none — transcription is switched off and the rest of the
@@ -547,7 +547,7 @@ compose 那一行里加的东西不会丢。5.1.6 之前装的实例，要等第
    镜像里没有浏览器的老实例，在菜单里选「升级」（或「重装」）就会装上。
 4. **要不要媒体下载。** 很小很省，默认开。
 5. **要不要离线转写。** 在这台机器上把已存的视频转成文字：约 1 GiB 内存，转写时占两个核，
-   一个 1.1 GB 的镜像和 500 MB 的模型。默认关；加了 `--yes` 时也关，除非设了
+   一个 1.1 GB 的镜像和 242 MB 的模型。默认关；加了 `--yes` 时也关，除非设了
    `DTK_ENABLE_TRANSCRIBER=1`。没开媒体下载（它转写的就是下载存下的视频）或只有一个核时
    不提供这个选项；内存不到 4 GiB 时选“要”，会提醒你配上 swap。选了“要”，它会接着问模型
    放在哪——见下文。
@@ -578,11 +578,10 @@ compose 那一行里加的东西不会丢。5.1.6 之前装的实例，要等第
 - 这些文件一写完就跑一遍 Compose 自己的 `config -q` 检查，所以 Compose 不认的项目名
   或端口会按它本来的样子报出来，而不是变成一次拉取失败。
 - **要转写又没有模型时，替你下载。** 模型目录默认是安装目录下的
-  `models/funasr-onnx`。目录里已经有那十个运行时文件就直接用；装着别的东西、又没有
-  `asr`、`vad`、`punc` 的目录会被拒绝；否则问你要不要从 ModelScope
-  下载（约 500 MB），钉在 [准备 FunASR ONNX 模型](../documents/zh/18-funasr-models.md)
-  验证过的 commit 上，每个文件都对一遍 SHA-256。权限只改那个目录和它下面的 `asr`、`vad`、
-  `punc`，绝不对你输入的路径递归地改。模型下不下来，或者已发布的 transcriber
+  `models/funasr-onnx`。目录里已经有那七个运行时文件就直接用；装着别的东西、又没有
+  `sensevoice`、`vad` 的目录会被拒绝；否则问你要不要从 ModelScope
+  下载（约 242 MB），钉在 [准备 FunASR ONNX 模型](../documents/zh/18-funasr-models.md)
+  验证过的 commit 上，每个文件都对一遍 SHA-256。权限只改那个目录和它下面的 `sensevoice`、`vad`，绝不对你输入的路径递归地改。模型下不下来，或者已发布的 transcriber
   镜像拉不到——转写功能之前的 Release 没有这个镜像——转写就保持关闭，安装的其他部分照常
   完成；之后可以在菜单里再打开。
 - 拉镜像、跑迁移、启动、等所有服务报告健康，最后打印出创建第一个管理员的

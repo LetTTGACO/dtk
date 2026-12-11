@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import delete, func, literal, or_, select, tuple_, update
+from sqlalchemy import case, delete, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,7 @@ from dtk.db.models import ArchivedAuthor, ArchivedContent, CollectionItem, Media
 from dtk.models import Author, Content, Page
 
 log = get_logger(__name__)
+COLLECTION_ARTICLE_KEY = "collection_article"
 
 #: Upper bound in milliseconds for each duration bucket. The boundaries follow
 #: what the platforms themselves treat as different formats rather than round
@@ -255,6 +256,19 @@ def _upsert(model: Any, rows: list[dict[str, Any]], keys: tuple[str, ...]) -> An
     }
     updates["last_seen_at"] = excluded.last_seen_at
     updates["first_seen_at"] = func.least(excluded.first_seen_at, table.c.first_seen_at)
+    if model is ArchivedContent:
+        # A later platform refresh may contain only the article preview.
+        # Keep the full body added by the subscription even with raw archival enabled.
+        stored_article = table.c.raw[COLLECTION_ARTICLE_KEY]
+        updates["raw"] = case(
+            (
+                excluded.raw.is_not(None) & stored_article.is_not(None),
+                excluded.raw.op("||")(
+                    func.jsonb_build_object(literal(COLLECTION_ARTICLE_KEY), stored_article)
+                ),
+            ),
+            else_=updates["raw"],
+        )
     return statement.on_conflict_do_update(index_elements=list(keys), set_=updates)
 
 

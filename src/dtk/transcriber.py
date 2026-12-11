@@ -6,12 +6,18 @@ from typing import Any
 
 import httpx
 
+MAX_FRAME_BATCH = 6
+
 
 class TranscriberUnavailable(RuntimeError):
     pass
 
 
 class TranscriberBusy(TranscriberUnavailable):
+    pass
+
+
+class TranscriberFrameNotFound(TranscriberUnavailable):
     pass
 
 
@@ -39,20 +45,26 @@ class TranscriberClient:
             await self._client.aclose()
         self._client = None
 
-    async def _call(self, method: str, path: str, *, payload: Any = None) -> dict[str, Any]:
+    async def _request(
+        self, method: str, path: str, *, payload: Any = None, timeout: float | None = None
+    ) -> httpx.Response:
         if not self.configured:
             raise TranscriberUnavailable("the transcriber is not configured")
         if self._client is None:
             self._client = httpx.AsyncClient(timeout=15.0)
         try:
-            response = await self._client.request(
+            return await self._client.request(
                 method,
                 f"{self._base}{path}",
                 json=payload,
                 headers={"X-Transcriber-Token": self._token} if self._token else {},
+                timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
             )
         except httpx.HTTPError as exc:
             raise TranscriberUnavailable(f"transcriber {path} failed: {exc}") from exc
+
+    async def _call(self, method: str, path: str, *, payload: Any = None) -> dict[str, Any]:
+        response = await self._request(method, path, payload=payload)
         if response.status_code == 429:
             raise TranscriberBusy("the transcriber queue is full")
         if response.status_code >= 400:
@@ -79,6 +91,57 @@ class TranscriberClient:
     async def job(self, job_id: str) -> dict[str, Any]:
         return await self._call("GET", f"/jobs/{job_id}")
 
+    async def frame(self, path: str, *, sha256: str, size: int, at_ms: int) -> tuple[bytes, int]:
+        response = await self._request(
+            "POST", "/frame", payload={"path": path, "sha256": sha256, "size": size, "at_ms": at_ms}
+        )
+        if response.status_code == 429:
+            raise TranscriberBusy("the frame decoder is busy")
+        if response.status_code == 404:
+            raise TranscriberFrameNotFound("the source video or requested frame is unavailable")
+        if response.status_code != 200 or response.headers.get("content-type") != "image/jpeg":
+            raise TranscriberUnavailable("the transcriber could not decode a frame")
+        try:
+            actual_ms = int(response.headers["X-DTK-Actual-Ms"])
+        except (KeyError, ValueError):
+            raise TranscriberUnavailable("the frame decoder returned no usable timestamp") from None
+        if actual_ms < at_ms or not response.content.startswith(b"\xff\xd8"):
+            raise TranscriberUnavailable("the frame decoder returned an invalid frame")
+        return response.content, actual_ms
+
+    async def frames(
+        self, path: str, *, sha256: str, size: int, at_ms: list[int]
+    ) -> list[dict[str, Any]]:
+        response = await self._request(
+            "POST",
+            "/frames",
+            payload={"path": path, "sha256": sha256, "size": size, "at_ms": at_ms},
+            timeout=75.0,
+        )
+        if response.status_code == 429:
+            raise TranscriberBusy("the frame decoder is busy")
+        if response.status_code == 404:
+            raise TranscriberFrameNotFound("the source video is unavailable")
+        try:
+            response.raise_for_status()
+            frames = response.json()["frames"]
+            if [item["requested_ms"] for item in frames] != at_ms:
+                raise ValueError("frame timestamps do not match the request")
+            for item in frames:
+                if "error" in item:
+                    if item["error"] not in ("FRAME_NOT_FOUND", "FRAME_UNAVAILABLE"):
+                        raise ValueError("unknown frame error")
+                elif (
+                    type(item.get("actual_ms")) is not int
+                    or item["actual_ms"] < item["requested_ms"]
+                    or not isinstance(item.get("jpeg_base64"), str)
+                    or not item["jpeg_base64"]
+                ):
+                    raise ValueError("invalid frame")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise TranscriberUnavailable("the transcriber returned no usable frame batch") from None
+        return frames
+
     async def cancel(self, job_id: str) -> bool:
         """Cancel a live job or acknowledge and discard a terminal one."""
         try:
@@ -89,7 +152,9 @@ class TranscriberClient:
 
 
 __all__ = [
+    "MAX_FRAME_BATCH",
     "TranscriberBusy",
     "TranscriberClient",
+    "TranscriberFrameNotFound",
     "TranscriberUnavailable",
 ]

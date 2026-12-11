@@ -30,8 +30,6 @@ class FakeClient:
             "state": "done",
             "text": "hello",
             "duration_ms": 1234,
-            "normalization_applied": True,
-            "normalization_error": None,
         }
 
     async def cancel(self, job_id: str) -> bool:
@@ -67,9 +65,7 @@ async def test_completed_result_is_refreshed_before_serialization(
         id=transcription_id,
         state="queued",
         download_id=download_id,
-        normalization_requested=True,
-        normalization_failure_policy="fallback",
-        model="paraformer-zh-large-onnx-int8",
+        model="sensevoice-small-onnx-int8",
     )
     download = SimpleNamespace(files_removed_at=None, directory="douyin/author/post")
     session = FakeSession(download)
@@ -105,8 +101,6 @@ async def test_completed_result_is_refreshed_before_serialization(
     assert result == {"state": "done"}
     assert client.payload is not None
     assert client.payload["download_id"] == str(download_id)
-    assert client.payload["normalize"] is True
-    assert client.payload["normalization_failure_policy"] == "fallback"
     assert client.acknowledged == [transcription_id.hex]
 
 
@@ -119,9 +113,7 @@ async def test_existing_sidecar_result_is_reused_without_resubmission(
         id=transcription_id,
         state="running",
         download_id=download_id,
-        normalization_requested=False,
-        normalization_failure_policy=None,
-        model="paraformer-zh-large-onnx-int8",
+        model="sensevoice-small-onnx-int8",
     )
     download = SimpleNamespace(files_removed_at=None, directory="douyin/author/post")
     session = FakeSession(download)
@@ -177,9 +169,7 @@ async def test_running_progress_is_published_then_cleared(
         id=transcription_id,
         state="queued",
         download_id=download_id,
-        normalization_requested=True,
-        normalization_failure_policy="fallback",
-        model="paraformer-zh-large-onnx-int8",
+        model="sensevoice-small-onnx-int8",
     )
     session = FakeSession(SimpleNamespace(files_removed_at=None, directory="post"))
 
@@ -195,7 +185,6 @@ async def test_running_progress_is_published_then_cleared(
                 "state": "done",
                 "text": "Final text.",
                 "duration_ms": 1000,
-                "normalization_applied": True,
             }
 
         async def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -299,9 +288,7 @@ def _row(state: str = "running") -> SimpleNamespace:
         id=uuid.uuid4(),
         state=state,
         download_id=uuid.uuid4(),
-        normalization_requested=True,
-        normalization_failure_policy="fallback",
-        model="paraformer-zh-large-onnx-int8",
+        model="sensevoice-small-onnx-int8",
     )
 
 

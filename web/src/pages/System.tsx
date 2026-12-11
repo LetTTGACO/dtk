@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -9,24 +9,17 @@ import {
   CopyableId,
   DataTable,
   ErrorState,
-  ExternalIcon,
-  GlobeIcon,
   MetricTile,
   PageHeader,
   RefreshIcon,
   ServerIcon,
   Skeleton,
   StatusBadge,
-  Switch,
   type Column,
-  useToast,
 } from '@/components'
-import { useApiMutation, useApiQuery, useFormatters, useInvalidate, useSession } from '@/hooks'
-import { apiPut } from '@/lib/api'
+import { useApiQuery, useFormatters, useInvalidate } from '@/hooks'
 import { paths } from '@/lib/endpoints'
-import { isNewerRelease } from '@/lib/version'
 import { POLL } from '@/lib/query'
-import { atLeast } from '@/lib/roles'
 
 /**
  * Instance status.
@@ -35,19 +28,9 @@ import { atLeast } from '@/lib/roles'
  * major sit side by side because a drift between them is the failure mode doc 04
  * warns about: signatures keep being produced, they just stop matching what the
  * platform expects, and nothing else on the console would show it.
- *
- * The update check is opt-in and says out loud that it leaves the machine. Some
- * deployments have no egress at all, and quietly calling home from an operations
- * console is not a decision to make on the user's behalf (doc 15).
  */
 
 const STATUS_KEY = ['system', 'status'] as const
-const SETTINGS_KEY = ['admin', 'settings'] as const
-
-const CHECK_UPDATES_KEY = 'system.check_updates'
-
-const RELEASES_API = 'https://api.github.com/repos/Evil0ctal/Douyin_TikTok_Download_API/releases/latest'
-const RELEASES_PAGE = 'https://github.com/Evil0ctal/Douyin_TikTok_Download_API/releases'
 
 interface RawComponent {
   ok?: boolean | null
@@ -70,17 +53,6 @@ interface SystemStatusResponse {
   components: Record<string, RawComponent>
   pool?: Record<string, unknown> | null
   storage?: Record<string, unknown> | null
-}
-
-interface SettingRow {
-  key: string
-  value: unknown
-  source: string
-}
-
-interface SettingsResponse {
-  version: number
-  settings: SettingRow[]
 }
 
 interface ComponentRow {
@@ -118,34 +90,6 @@ const PROFILES: Readonly<Record<string, string>> = {
 interface StorageRow {
   table: string
   rows: number
-}
-
-interface ReleaseInfo {
-  tag: string
-  publishedAt: string | null
-  url: string
-}
-
-/**
- * A failed update check is kept as its copy key and arguments rather than as the
- * sentence it rendered to. The banner outlives a language switch, and a frozen
- * string would be the one line on the page that stays in the old language.
- */
-interface ReleaseError {
-  key: string
-  args?: Record<string, number | string>
-}
-
-/**
- * Kept as a thin wrapper so this page reads the same as before, but the
- * comparison itself now lives in lib/version.ts and is shared with the notice
- * that appears after signing in. The old implementation here was an equality
- * check that called anything different "newer", which told an instance built
- * from main at 5.1.0.dev0 to upgrade to the older 5.0.0.
- */
-function sameVersion(tag: string, version: string | undefined): boolean {
-  if (!version) return false
-  return !isNewerRelease(tag, version)
 }
 
 function toComponentRows(components: Record<string, RawComponent>): ComponentRow[] {
@@ -269,35 +213,13 @@ function VersionCell({ label, value }: { label: ReactNode; value: ReactNode }) {
 export default function System() {
   const { t } = useTranslation(['console', 'common'])
   const formatters = useFormatters()
-  const toast = useToast()
   const invalidate = useInvalidate()
-  const session = useSession()
 
   const status = useApiQuery<SystemStatusResponse>({
     key: STATUS_KEY,
     path: paths.system.status,
     poll: POLL.normal,
   })
-
-  const role = session.data?.role ?? null
-  // The settings route is read_admin, and the demo account - which has this
-  // page on its menu - is refused it. Asking anyway put an error panel in the
-  // middle of the update card; not asking, and not showing a card that is
-  // nothing but that setting, is the page the demo can actually read.
-  const canReadSettings = atLeast(role, 'viewer')
-  // A rank, not "not a viewer": that read the demo account as a writer.
-  const canWrite = atLeast(role, 'operator')
-
-  const settings = useApiQuery<SettingsResponse>({
-    key: SETTINGS_KEY,
-    path: paths.settings.list,
-    poll: POLL.slow,
-    enabled: canReadSettings,
-  })
-
-  const [release, setRelease] = useState<ReleaseInfo | null>(null)
-  const [releaseError, setReleaseError] = useState<ReleaseError | null>(null)
-  const [checking, setChecking] = useState(false)
 
   const components = useMemo(
     () => toComponentRows(status.data?.components ?? {}),
@@ -308,52 +230,6 @@ export default function System() {
   const chromiumMajor = majorOf(status.data?.components ?? {}, 'chromium_major')
   const wreqMajor = majorOf(status.data?.components ?? {}, 'wreq_profile_major')
   const drift = chromiumMajor !== null && wreqMajor !== null && chromiumMajor !== wreqMajor
-
-  const checkUpdates =
-    settings.data?.settings.find((row) => row.key === CHECK_UPDATES_KEY)?.value === true
-
-  const saveCheckUpdates = useApiMutation<unknown, boolean>(
-    (value) => apiPut(paths.settings.byKey(CHECK_UPDATES_KEY), { value, confirm: false }),
-    {
-      onSuccess: () => {
-        void invalidate(SETTINGS_KEY)
-        toast.success(t('system.updates.saved'))
-      },
-      onError: (error) => {
-        toast.apiError(error, t('system.updates.saveFailed'))
-      },
-    },
-  )
-
-  /**
-   * The one outbound request the console can make, and only on a click. It goes
-   * from this browser to github.com, never from the server.
-   */
-  const runUpdateCheck = async (): Promise<void> => {
-    setChecking(true)
-    setReleaseError(null)
-    try {
-      const response = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } })
-      if (!response.ok) {
-        setReleaseError({ key: 'system.updates.httpError', args: { status: response.status } })
-        return
-      }
-      const payload = (await response.json()) as {
-        tag_name?: string
-        published_at?: string
-        html_url?: string
-      }
-      setRelease({
-        tag: payload.tag_name ?? '',
-        publishedAt: payload.published_at ?? null,
-        url: payload.html_url ?? RELEASES_PAGE,
-      })
-    } catch {
-      setReleaseError({ key: 'system.updates.networkError' })
-    } finally {
-      setChecking(false)
-    }
-  }
 
   const componentColumns: Array<Column<ComponentRow>> = [
     {
@@ -594,80 +470,6 @@ export default function System() {
               caption={t('system.storage.title')}
             />
           </Card>
-
-          {canReadSettings ? (
-            <Card title={t('system.updates.title')} description={t('system.updates.description')}>
-              <div className="u-stack">
-                <Banner tone="accent" icon={<GlobeIcon size={14} />}>
-                  {t('system.updates.outbound')}
-                </Banner>
-                {settings.isError ? (
-                  <ErrorState
-                    compact
-                    error={settings.error}
-                    onRetry={() => {
-                      void settings.refetch()
-                    }}
-                  />
-                ) : (
-                  <Switch
-                    checked={checkUpdates}
-                    disabled={!canWrite || settings.isLoading || saveCheckUpdates.isPending}
-                    label={t('system.updates.toggle')}
-                    hint={t('system.updates.toggleHint')}
-                    onChange={(event) => {
-                      saveCheckUpdates.mutate(event.target.checked)
-                    }}
-                  />
-                )}
-                <div className="u-row u-wrap" style={{ gap: 'var(--space-2)' }}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={<ExternalIcon />}
-                    disabled={!checkUpdates || checking}
-                    loading={checking}
-                    onClick={() => {
-                      void runUpdateCheck()
-                    }}
-                  >
-                    {t('system.updates.check')}
-                  </Button>
-                  <span className="u-xs u-muted">
-                    <span className="u-mono">{CHECK_UPDATES_KEY}</span>
-                  </span>
-                </div>
-                {releaseError ? (
-                  <Banner tone="caution" icon={<AlertIcon size={14} />}>
-                    {t(releaseError.key, releaseError.args ?? {})}
-                  </Banner>
-                ) : release ? (
-                  <Banner
-                    tone={sameVersion(release.tag, status.data?.version) ? 'success' : 'caution'}
-                    icon={
-                      sameVersion(release.tag, status.data?.version) ? (
-                        <CheckIcon size={14} />
-                      ) : (
-                        <AlertIcon size={14} />
-                      )
-                    }
-                  >
-                    <div className="u-stack-sm">
-                      <span>
-                        {sameVersion(release.tag, status.data?.version)
-                          ? t('system.updates.upToDate', { tag: release.tag })
-                          : t('system.updates.latest', { tag: release.tag })}
-                        {release.publishedAt ? ` · ${formatters.date(release.publishedAt)}` : null}
-                      </span>
-                      <a href={release.url} target="_blank" rel="noreferrer noopener">
-                        {t('system.updates.openReleases')}
-                      </a>
-                    </div>
-                  </Banner>
-                ) : null}
-              </div>
-            </Card>
-          ) : null}
         </>
       )}
     </div>

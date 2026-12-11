@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import hmac
 import logging
 import os
+import re
 import subprocess
 import time
 from collections import OrderedDict
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
+from fractions import Fraction
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from threading import BoundedSemaphore
+from typing import Annotated, Any, BinaryIO, Literal, Protocol, TypedDict
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 MEDIA_ROOT = Path(os.getenv("DTK_TRANSCRIBER_MEDIA_ROOT", "/var/lib/dtk/media"))
@@ -34,18 +39,12 @@ PROGRESS_LOG_SECONDS = max(5.0, float(os.getenv("DTK_TRANSCRIBER_PROGRESS_LOG_SE
 #: it has no caller left. It is also what stops one file ffmpeg cannot finish
 #: from holding a worker until the container restarts.
 DECODE_TIMEOUT_SECONDS = max(60, int(os.getenv("DTK_TRANSCRIBER_TIMEOUT_SECONDS", "3600")))
-MODEL_NAME = "paraformer-zh-large-onnx-int8"
-NORMALIZER_NAME = "wetext-zh-itn-0.1.8"
-VALID_FAILURE_POLICIES = frozenset({"fallback", "fail"})
-_policy_value = os.getenv("DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY", "fallback").lower()
-POLICY_ERROR = (
-    "DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY must be fallback or fail"
-    if _policy_value not in VALID_FAILURE_POLICIES
-    else ""
-)
-DEFAULT_FAILURE_POLICY: Literal["fallback", "fail"] = (
-    "fail" if _policy_value == "fail" else "fallback"
-)
+MODEL_NAME = "sensevoice-small-onnx-int8"
+MAX_FRAME_BATCH = 6
+SAMPLE_RATE = 16_000
+VAD_WINDOW_SECONDS = 300
+MAX_SEGMENT_SECONDS = 30
+SENSEVOICE_TAG = re.compile(r"<\|[^>]+\|>")
 log = logging.getLogger("uvicorn.error.transcriber")
 log.setLevel(logging.INFO)
 
@@ -60,8 +59,10 @@ StageCallback = Callable[[str], None]
 SegmentCallback = Callable[[str], None]
 
 
-class NormalizationFailed(RuntimeError):
-    pass
+class TranscriptSegment(TypedDict):
+    start_ms: int
+    end_ms: int
+    text: str
 
 
 class JobCancelled(Exception):
@@ -71,9 +72,7 @@ class JobCancelled(Exception):
 class Backend(Protocol):
     def transcribe(
         self,
-        path: Path,
-        normalize: bool,
-        normalization_failure_policy: str,
+        path: Path | int,
         progress: ProgressCallback | None = None,
         stage: StageCallback | None = None,
         segment: SegmentCallback | None = None,
@@ -118,28 +117,25 @@ def _segments(value: Any) -> list[tuple[int, int]]:
 
 class FunASRBackend:
     def __init__(self) -> None:
-        from funasr_onnx import CT_Transformer, Fsmn_vad, Paraformer
+        from funasr_onnx import Fsmn_vad, SenseVoiceSmall
         from imageio_ffmpeg import get_ffmpeg_exe
-        from wetext import Normalizer
 
         # Resolve and execute `-version` during backend startup. A wheel missing
         # its platform binary therefore degrades health immediately instead of
         # failing only after a user submits a transcription.
         self._ffmpeg_exe = get_ffmpeg_exe()
         common = {"device_id": -1, "quantize": True, "intra_op_num_threads": THREADS}
-        self._asr = Paraformer(str(MODEL_PATH / "asr"), batch_size=1, **common)
+        self._asr = SenseVoiceSmall(str(MODEL_PATH / "sensevoice"), batch_size=1, **common)
         self._vad = Fsmn_vad(str(MODEL_PATH / "vad"), batch_size=1, **common)
-        self._punc = CT_Transformer(str(MODEL_PATH / "punc"), **common)
-        self._normalizer = Normalizer(
-            lang="zh",
-            operator="itn",
-            enable_0_to_9=False,
-            traditional_to_simple=True,
-            full_to_half=False,
-        )
 
-    def _decode(self, path: Path) -> Any:
+    def _decode(self, path: Path | int) -> Any:
         import numpy as np
+
+        input_args = ["-i", str(path)]
+        subprocess_options: dict[str, Any] = {}
+        if isinstance(path, int):
+            input_args = ["-protocol_whitelist", "fd", "-fd", str(path), "-i", "fd:"]
+            subprocess_options["pass_fds"] = (path,)
 
         try:
             completed = subprocess.run(
@@ -148,14 +144,16 @@ class FunASRBackend:
                     "-v",
                     "error",
                     "-nostdin",
-                    "-i",
-                    str(path),
+                    *input_args,
                     "-map",
                     "0:a:0",
+                    # Keep sample indexes relative to media playback when the audio starts late.
+                    "-af",
+                    "aresample=async=1:first_pts=0",
                     "-ac",
                     "1",
                     "-ar",
-                    "16000",
+                    str(SAMPLE_RATE),
                     "-f",
                     "f32le",
                     "-",
@@ -163,6 +161,7 @@ class FunASRBackend:
                 check=False,
                 capture_output=True,
                 timeout=DECODE_TIMEOUT_SECONDS,
+                **subprocess_options,
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError(
@@ -170,16 +169,17 @@ class FunASRBackend:
             ) from None
         if completed.returncode != 0:
             detail = completed.stderr.decode("utf-8", errors="replace").strip()
-            raise RuntimeError(
-                detail or "ffmpeg could not decode the first audio track"
-            )
+            if any(
+                "Stream map " in line and " matches no streams." in line
+                for line in detail.splitlines()
+            ):
+                return np.empty(0, dtype=np.float32)
+            raise RuntimeError(detail or "ffmpeg could not decode the first audio track")
         return np.frombuffer(completed.stdout, dtype=np.float32).copy()
 
     def transcribe(
         self,
-        path: Path,
-        normalize: bool,
-        normalization_failure_policy: str,
+        path: Path | int,
         progress: ProgressCallback | None = None,
         stage: StageCallback | None = None,
         segment: SegmentCallback | None = None,
@@ -187,76 +187,56 @@ class FunASRBackend:
         if stage:
             stage("decode")
         audio = self._decode(path)
-        duration = len(audio) / 16000.0
+        duration = len(audio) / SAMPLE_RATE
         if progress:
             progress(0.0, duration)
-        if not len(audio):
-            return self._result("", duration, normalize, False, None)
 
-        if stage:
-            stage("vad")
-        intervals = _segments(self._vad(audio))
-        if not intervals:
-            return self._result("", duration, normalize, False, None)
-
-        if stage:
-            stage("asr")
-        parts: list[str] = []
-        for start_ms, end_ms in intervals:
-            start = max(0, round(start_ms * 16))
-            end = min(len(audio), round(end_ms * 16))
-            if end <= start:
-                continue
-            text = _first_text(self._asr(audio[start:end])).strip()
-            if text:
-                parts.append(text)
-                if segment:
-                    # This is deliberately the raw, append-only ASR fragment.
-                    # Punctuation and ITN run over the whole transcript later,
-                    # so callers must treat it as provisional until the job is
-                    # done.
-                    segment(text)
-            if progress:
-                progress(min(duration, end_ms / 1000.0), duration)
-
-        raw_text = "".join(parts).strip()
-        if raw_text:
+        intervals = []
+        window_size = VAD_WINDOW_SECONDS * SAMPLE_RATE
+        for offset in range(0, len(audio), window_size):
             if stage:
-                stage("punctuation")
-            punctuated = _first_text(self._punc(raw_text)).strip() or raw_text
-        else:
-            punctuated = ""
+                stage("vad")
+            window = audio[offset : offset + window_size]
+            for start_ms, end_ms in _segments(self._vad(window)):
+                start = offset + start_ms * (SAMPLE_RATE // 1000)
+                end = offset + min(len(window), end_ms * (SAMPLE_RATE // 1000))
+                intervals.append((start, end))
 
-        if not normalize or not punctuated:
-            return self._result(punctuated, duration, normalize, False, None)
-        if stage:
-            stage("normalization")
-        try:
-            normalized = str(self._normalizer.normalize(punctuated)).strip()
-        except Exception as exc:
-            if normalization_failure_policy == "fail":
-                raise NormalizationFailed("NORMALIZATION_FAILED") from exc
-            return self._result(
-                punctuated, duration, True, False, "NORMALIZATION_FAILED"
-            )
-        return self._result(normalized, duration, True, True, None)
-
-    @staticmethod
-    def _result(
-        text: str,
-        duration: float,
-        requested: bool,
-        applied: bool,
-        error: str | None,
-    ) -> dict[str, Any]:
+        segments: list[TranscriptSegment] = []
+        if intervals and stage:
+            stage("asr")
+        max_segment_size = MAX_SEGMENT_SECONDS * SAMPLE_RATE
+        for start, end in intervals:
+            for segment_start in range(start, end, max_segment_size):
+                segment_end = min(end, segment_start + max_segment_size)
+                raw = self._asr(
+                    audio[segment_start:segment_end], language="auto", textnorm="withitn"
+                )
+                text = SENSEVOICE_TAG.sub("", _first_text(raw)).strip()
+                if text:
+                    segments.append(
+                        {
+                            "start_ms": round(segment_start * 1000 / SAMPLE_RATE),
+                            "end_ms": round(segment_end * 1000 / SAMPLE_RATE),
+                            "text": text,
+                        }
+                    )
+                    if segment:
+                        segment(text)
+                if progress:
+                    progress(segment_end / SAMPLE_RATE, duration)
         return {
-            "text": text,
+            "text": "\n".join(item["text"] for item in segments),
+            "segments": segments,
             "duration_ms": round(duration * 1000),
-            "normalization_requested": requested,
-            "normalization_applied": applied,
-            "normalizer": NORMALIZER_NAME if requested else None,
-            "normalization_error": error,
         }
+
+
+class SourceFingerprint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    size: int = Field(gt=0, strict=True)
 
 
 class JobRequest(BaseModel):
@@ -267,16 +247,38 @@ class JobRequest(BaseModel):
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     )
     path: str = Field(min_length=1, max_length=1024)
-    normalize: bool = True
-    normalization_failure_policy: Literal["fallback", "fail"] = DEFAULT_FAILURE_POLICY
-    model: Literal["paraformer-zh-large-onnx-int8"] = "paraformer-zh-large-onnx-int8"
+    model: Literal["sensevoice-small-onnx-int8"] = MODEL_NAME
+    source: SourceFingerprint | None = None
+
+
+PlaybackTime = Annotated[int, Field(ge=0, le=2**53 - 1, strict=True)]
+
+
+class FrameSource(SourceFingerprint):
+    path: str = Field(min_length=1, max_length=1024)
+
+
+class FrameRequest(FrameSource):
+    at_ms: PlaybackTime
+
+
+class FrameBatchRequest(FrameSource):
+    at_ms: list[PlaybackTime] = Field(min_length=1, max_length=MAX_FRAME_BATCH)
 
 
 def _validate_models() -> None:
-    for component in ("asr", "vad", "punc"):
-        directory = MODEL_PATH / component
-        for name in ("model_quant.onnx", "config.yaml"):
-            if not (directory / name).is_file():
+    required = {
+        "sensevoice": (
+            "model_quant.onnx",
+            "config.yaml",
+            "am.mvn",
+            "chn_jpn_yue_eng_ko_spectok.bpe.model",
+        ),
+        "vad": ("model_quant.onnx", "config.yaml", "am.mvn"),
+    }
+    for component, files in required.items():
+        for name in files:
+            if not (MODEL_PATH / component / name).is_file():
                 raise RuntimeError(f"offline {component} model is missing {name}")
 
 
@@ -290,18 +292,115 @@ def _media_file(relative: str) -> Path:
     link inside the root that points out of it is still refused.
     """
     if os.path.isabs(relative) or ".." in Path(relative).parts:
-        raise HTTPException(
-            status_code=400, detail="path must be relative to the media root"
-        )
+        raise HTTPException(status_code=400, detail="path must be relative to the media root")
     root = os.path.realpath(MEDIA_ROOT)
     candidate = os.path.realpath(os.path.join(root, relative))
     if not candidate.startswith(root + os.sep):
-        raise HTTPException(
-            status_code=400, detail="media path is unavailable or escapes root"
-        )
+        raise HTTPException(status_code=400, detail="media path is unavailable or escapes root")
     if not os.path.isfile(candidate):
         raise HTTPException(status_code=400, detail="media path is not a file")
     return Path(candidate)
+
+
+class MediaSourceUnavailable(Exception):
+    """The saved media is missing or its bytes differ from the recorded source."""
+
+
+@contextmanager
+def _verified_media_file(path: Path, source: SourceFingerprint) -> Iterator[BinaryIO]:
+    # The downloader can atomically replace this pathname. Decode using the
+    # same open file that passed the checksum, even if that happens meanwhile.
+    try:
+        with path.open("rb", buffering=0) as stream:
+            if (
+                os.fstat(stream.fileno()).st_size != source.size
+                or hashlib.file_digest(stream, "sha256").hexdigest() != source.sha256
+            ):
+                raise MediaSourceUnavailable("source video no longer matches the recorded file")
+            stream.seek(0)
+            yield stream
+    except OSError:
+        raise MediaSourceUnavailable("source video is unavailable") from None
+
+
+def _decode_frame(descriptor: int, at_ms: int) -> tuple[bytes, int]:
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    seconds, millis = divmod(at_ms, 1000)
+    try:
+        # Read the same open file we hashed. A new download can replace its
+        # pathname while this request is running.
+        frame = subprocess.run(
+            [
+                get_ffmpeg_exe(),
+                "-hide_banner",
+                "-nostdin",
+                "-nostats",
+                "-v",
+                "info",
+                "-ss",
+                f"{seconds}.{millis:03}",
+                "-copyts",
+                "-start_at_zero",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "fd",
+                "-fd",
+                str(descriptor),
+                "-i",
+                "fd:",
+                "-map",
+                "0:V:0",
+                "-filter_threads",
+                "1",
+                "-vf",
+                "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease,showinfo",
+                "-frames:v",
+                "1",
+                "-fps_mode",
+                "passthrough",
+                "-c:v",
+                "mjpeg",
+                "-q:v",
+                "3",
+                "-threads",
+                "1",
+                "-f",
+                "image2pipe",
+                "pipe:1",
+            ],
+            capture_output=True,
+            pass_fds=(descriptor,),
+            timeout=10,
+            check=False,
+        )
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        raise HTTPException(status_code=503, detail="frame decoder is unavailable") from None
+
+    # showinfo keeps the source PTS after seeking. Read its rational time base
+    # because FFmpeg can round the printed pts_time on long videos.
+    time_base = re.search(
+        rb"\[Parsed_showinfo_\d+ @ [^\]]+\] config in time_base: (\d+)/(\d+)", frame.stderr
+    )
+    pts = re.search(rb"\[Parsed_showinfo_\d+ @ [^\]]+\] n:\s*0\s+pts:\s*(\d+)", frame.stderr)
+    if frame.returncode or not frame.stdout or not time_base or not pts:
+        raise HTTPException(status_code=404, detail="no video frame at or after the requested time")
+    actual_ms = round(Fraction(int(pts[1]) * int(time_base[1]) * 1000, int(time_base[2])))
+    return frame.stdout, actual_ms
+
+
+@contextmanager
+def _open_frame_source(request: FrameSource) -> Iterator[BinaryIO]:
+    try:
+        path = _media_file(request.path)
+    except HTTPException:
+        raise HTTPException(status_code=404, detail="source video is unavailable") from None
+    try:
+        with _verified_media_file(path, request) as stream:
+            yield stream
+    except MediaSourceUnavailable as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
 
 
 def _loggable(value: object) -> str:
@@ -320,7 +419,8 @@ def create_app(backend: Backend | None = None) -> FastAPI:
     queue: asyncio.Queue[tuple[JobRequest, Path, dict[str, Any]]] = asyncio.Queue(
         maxsize=QUEUE_SIZE
     )
-    state: dict[str, Any] = {"backend": backend, "detail": POLICY_ERROR}
+    state: dict[str, Any] = {"backend": backend, "detail": ""}
+    frame_slot = BoundedSemaphore()
 
     def forget_job(job_id: str, expected: dict[str, Any] | None = None) -> None:
         if expected is not None and jobs.get(job_id) is not expected:
@@ -366,9 +466,7 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                 )
                 target["media_duration_ms"] = duration_ms or None
                 target["progress_percent"] = (
-                    round(min(99.9, processed_ms * 100 / duration_ms), 1)
-                    if duration_ms
-                    else None
+                    round(min(99.9, processed_ms * 100 / duration_ms), 1) if duration_ms else None
                 )
                 target["progress_revision"] += 1
 
@@ -394,7 +492,8 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                 stop_if_cancelled(target)
                 if not text:
                     return
-                target["partial_text"] = f"{target.get('partial_text') or ''}{text}"
+                previous = target["partial_text"]
+                target["partial_text"] = f"{previous}\n{text}" if previous else text
                 target["progress_revision"] += 1
 
             async def report_progress(
@@ -429,23 +528,23 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                 job["state"] = "running"
                 job["started_at"] = datetime.now(UTC).isoformat()
                 log.info(
-                    "transcriber.job.started job_id=%s download_id=%s normalize=%s "
-                    "normalization_failure_policy=%s",
+                    "transcriber.job.started job_id=%s download_id=%s",
                     request.id,
                     request.download_id or "unknown",
-                    request.normalize,
-                    request.normalization_failure_policy,
                 )
                 heartbeat = asyncio.create_task(report_progress())
-                result = await asyncio.to_thread(
-                    state["backend"].transcribe,
-                    path,
-                    request.normalize,
-                    request.normalization_failure_policy,
-                    record_progress,
-                    record_stage,
-                    record_segment,
-                )
+
+                def transcribe(
+                    source: SourceFingerprint | None = request.source, media_path: Path = path
+                ) -> dict[str, Any]:
+                    backend = state["backend"]
+                    callbacks = (record_progress, record_stage, record_segment)
+                    if source is None:
+                        return backend.transcribe(media_path, *callbacks)
+                    with _verified_media_file(media_path, source) as stream:
+                        return backend.transcribe(stream.fileno(), *callbacks)
+
+                result = await asyncio.to_thread(transcribe)
                 if job["state"] != "cancelled":
                     job.update(result)
                     job["finished_at"] = datetime.now(UTC).isoformat()
@@ -455,20 +554,13 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                     job["state"] = "done"
                     job["progress_revision"] += 1
                     remember_terminal(request.id, job)
-                    if result.get("normalization_error"):
-                        log.warning(
-                            "transcriber.job.normalization_fallback job_id=%s download_id=%s",
-                            request.id,
-                            request.download_id or "unknown",
-                        )
                     log.info(
                         "transcriber.job.done job_id=%s download_id=%s elapsed_ms=%d "
-                        "duration_ms=%s normalization_applied=%s",
+                        "duration_ms=%s",
                         request.id,
                         request.download_id or "unknown",
                         round((time.monotonic() - started) * 1000),
                         result.get("duration_ms"),
-                        result.get("normalization_applied"),
                     )
             except Exception as exc:
                 if job["state"] != "cancelled":
@@ -478,8 +570,6 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                     # log line: ffmpeg names the file it could not read.
                     job["error"] = _safe_error(exc)
                     job["progress_revision"] += 1
-                    if isinstance(exc, NormalizationFailed):
-                        job["normalization_error"] = "NORMALIZATION_FAILED"
                     remember_terminal(request.id, job)
                     log.error(
                         "transcriber.job.failed job_id=%s download_id=%s stage=%s elapsed_ms=%d "
@@ -520,12 +610,10 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                 )
         workers = [asyncio.create_task(run_worker()) for _ in range(WORKERS)]
         log.info(
-            "transcriber.service.ready model_ready=%s workers=%d queue_capacity=%d "
-            "normalization_failure_policy=%s",
+            "transcriber.service.ready model_ready=%s workers=%d queue_capacity=%d",
             state["backend"] is not None and not state["detail"],
             WORKERS,
             QUEUE_SIZE,
-            DEFAULT_FAILURE_POLICY,
         )
         try:
             yield
@@ -534,9 +622,7 @@ def create_app(backend: Backend | None = None) -> FastAPI:
                 worker.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
 
-    app = FastAPI(
-        title="DTK Transcriber", docs_url=None, redoc_url=None, lifespan=lifespan
-    )
+    app = FastAPI(title="DTK Transcriber", docs_url=None, redoc_url=None, lifespan=lifespan)
 
     def authorize(x_transcriber_token: str | None = Header(default=None)) -> None:
         supplied = (x_transcriber_token or "").encode()
@@ -549,8 +635,6 @@ def create_app(backend: Backend | None = None) -> FastAPI:
         return {
             "status": "ok" if ready else "degraded",
             "model": MODEL_NAME,
-            "normalizer": NORMALIZER_NAME,
-            "normalization_failure_policy": DEFAULT_FAILURE_POLICY,
             "workers": WORKERS,
             "queued": queue.qsize(),
             "running": sum(job["state"] == "running" for job in jobs.values()),
@@ -559,14 +643,53 @@ def create_app(backend: Backend | None = None) -> FastAPI:
             "detail": state["detail"],
         }
 
+    @app.post("/frame", response_class=Response)
+    def frame(request: FrameRequest, _: None = Depends(authorize)) -> Response:
+        if not frame_slot.acquire(blocking=False):
+            raise HTTPException(status_code=429, detail="frame decoder is busy")
+        try:
+            with _open_frame_source(request) as stream:
+                jpeg, actual_ms = _decode_frame(stream.fileno(), request.at_ms)
+        finally:
+            frame_slot.release()
+        return Response(jpeg, media_type="image/jpeg", headers={"X-DTK-Actual-Ms": str(actual_ms)})
+
+    @app.post("/frames")
+    def frames(request: FrameBatchRequest, _: None = Depends(authorize)) -> dict[str, Any]:
+        if not frame_slot.acquire(blocking=False):
+            raise HTTPException(status_code=429, detail="frame decoder is busy")
+        try:
+            with _open_frame_source(request) as stream:
+                results = []
+                for at_ms in request.at_ms:
+                    stream.seek(0)
+                    try:
+                        jpeg, actual_ms = _decode_frame(stream.fileno(), at_ms)
+                    except HTTPException as exc:
+                        results.append(
+                            {
+                                "requested_ms": at_ms,
+                                "error": "FRAME_NOT_FOUND"
+                                if exc.status_code == 404
+                                else "FRAME_UNAVAILABLE",
+                            }
+                        )
+                    else:
+                        results.append(
+                            {
+                                "requested_ms": at_ms,
+                                "actual_ms": actual_ms,
+                                "jpeg_base64": base64.b64encode(jpeg).decode("ascii"),
+                            }
+                        )
+                return {"frames": results}
+        finally:
+            frame_slot.release()
+
     @app.post("/jobs", status_code=202)
-    async def submit(
-        request: JobRequest, _: None = Depends(authorize)
-    ) -> dict[str, Any]:
+    async def submit(request: JobRequest, _: None = Depends(authorize)) -> dict[str, Any]:
         if state["backend"] is None or state["detail"]:
-            raise HTTPException(
-                status_code=503, detail=state["detail"] or "model unavailable"
-            )
+            raise HTTPException(status_code=503, detail=state["detail"] or "model unavailable")
         existing = jobs.get(request.id)
         if existing is not None:
             return existing
@@ -577,14 +700,8 @@ def create_app(backend: Backend | None = None) -> FastAPI:
             "state": "queued",
             "stage": "queued",
             "model": request.model,
-            "normalization_requested": request.normalize,
-            "normalization_applied": False,
-            "normalizer": NORMALIZER_NAME if request.normalize else None,
-            "normalization_failure_policy": (
-                request.normalization_failure_policy if request.normalize else None
-            ),
-            "normalization_error": None,
             "text": None,
+            "segments": [],
             "duration_ms": None,
             "processed_ms": 0,
             "media_duration_ms": None,
@@ -598,15 +715,12 @@ def create_app(backend: Backend | None = None) -> FastAPI:
             queue.put_nowait((request, path, job))
         except asyncio.QueueFull:
             jobs.pop(request.id, None)
-            raise HTTPException(
-                status_code=429, detail="transcription queue is full"
-            ) from None
+            raise HTTPException(status_code=429, detail="transcription queue is full") from None
         log.info(
-            "transcriber.job.queued job_id=%s download_id=%s queue_depth=%d normalize=%s",
+            "transcriber.job.queued job_id=%s download_id=%s queue_depth=%d",
             _loggable(request.id),
             _loggable(request.download_id or "unknown"),
             queue.qsize(),
-            _loggable(request.normalize),
         )
         return job
 

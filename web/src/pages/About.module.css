@@ -1,5 +1,5 @@
 /*
- * The about page: identity, licence, and the one sponsor who paid to be here.
+ * The about page: project identity and licence.
  */
 
 .identity {
@@ -17,7 +17,6 @@
   border-radius: var(--radius);
   background: var(--bg-inset);
   border: 1px solid var(--border);
-  color: var(--accent);
 }
 
 .projectName {
@@ -49,25 +48,6 @@
   color: var(--accent);
 }
 
-/* The three obligations, as a list rather than a paragraph: they are things to
-   check against, and a reader scanning for "do I have to do this" should not
-   have to parse prose to find out. */
-.terms {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding-inline-start: var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-}
-
-/*
- * Contact routes, as a definition list: each is a label and an address, and the
- * note beside each one says when to use it rather than the other. A row of
- * links would have made them look interchangeable, which is the one thing they
- * are not.
- */
 .contact {
   display: grid;
   grid-template-columns: minmax(6rem, auto) 1fr;
@@ -104,8 +84,7 @@
   color: var(--accent);
 }
 
-/* On a phone the label sits above its address rather than beside it: a 6rem
-   first column leaves an email nowhere to go. */
+/* Stack each field's label above its link on narrow screens. */
 @media (max-width: 599px) {
   .contact {
     grid-template-columns: 1fr;
@@ -113,46 +92,6 @@
   }
 
   .contact dt {
-    margin-top: var(--space-3);
-  }
-}
-
-/*
- * Wallet addresses, network first.
- *
- * The chain leads because it is the part that has to be read: an address in the
- * wrong network is lost money, and a reader scanning for "which of these is
- * Solana" should not have to parse a 44-character string to find out. The
- * addresses wrap rather than ellipsise for the same reason the ids elsewhere do
- * - a prefix cannot be pasted.
- */
-.wallets {
-  display: grid;
-  grid-template-columns: minmax(8rem, auto) 1fr;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  align-items: baseline;
-}
-
-.wallets dt {
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.wallets dd {
-  margin: 0;
-  min-width: 0;
-}
-
-@media (max-width: 599px) {
-  .wallets {
-    grid-template-columns: 1fr;
-    gap: var(--space-1);
-  }
-
-  .wallets dt {
     margin-top: var(--space-3);
   }
 }
@@ -204,18 +143,6 @@
   line-height: 1.15;
   color: var(--text-muted);
   white-space: pre;
-}
-
-.shields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.shields img {
-  display: block;
-  height: 20px;
 }
 
 @media (max-width: 767px) {

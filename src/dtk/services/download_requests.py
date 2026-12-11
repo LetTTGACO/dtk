@@ -9,9 +9,9 @@ download what, and when (CLAUDE.md: one logic, three entry points).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
-from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ from dtk.core.logging import get_logger
 from dtk.core.types import Platform, TaskState
 from dtk.ops import capacity
 from dtk.services import archive, downloads, tasks
-from dtk.urls import ResourceKind, first_url, identify, require_content_id
+from dtk.urls import ResourceKind, bilibili_part, first_url, identify, require_content_id
 
 log = get_logger(__name__)
 
@@ -148,7 +148,7 @@ def resolve_part(platform: Platform, part: int | None, url: str | None) -> int |
     way it was spelt, because that is what every download made before parts
     existed is - and the in-flight index treats the two as one.
     """
-    from_link = _part_in(url) if url and platform in PART_PLATFORMS else None
+    from_link = bilibili_part(url) if url and platform in PART_PLATFORMS else None
     if part is not None and from_link is not None and part != from_link:
         raise InvalidParam(
             "the link and part name different parts",
@@ -167,13 +167,6 @@ def resolve_part(platform: Platform, part: int | None, url: str | None) -> int |
     return wanted if wanted > 1 else None
 
 
-def _part_in(url: str) -> int | None:
-    candidate = first_url(url) or url
-    values = parse_qs(urlsplit(candidate).query).get("p") or []
-    text = values[0].strip() if values else ""
-    return int(text) if text.isdigit() else None
-
-
 async def start(
     session: AsyncSession,
     *,
@@ -186,8 +179,14 @@ async def start(
     requested_by: uuid.UUID | None = None,
     is_demo: bool = False,
     part: int | None = None,
+    bind: Callable[[uuid.UUID], None] | None = None,
+    isolate_files: bool = False,
 ) -> DownloadStart:
-    """Validate, create or reuse, commit, then publish one download task."""
+    """Validate, create or reuse, commit, then publish one download task.
+
+    Bind a newly created download to the caller's durable record in the same
+    commit. On reuse the caller can make the link in its own transaction.
+    """
     ensure_configured(downloader_configured=downloader_configured, config=config)
 
     target_platform, target_id = resolve_target(url=url, platform=platform, content_id=content_id)
@@ -248,7 +247,13 @@ async def start(
             skipped = tuple(plan.skipped)
             download = await downloads.create(session, row, requested_by=requested_by)
     except IntegrityError:
-        return await _joined(session, target_platform.value, target_id, part)
+        return await _joined(
+            session, target_platform.value, target_id, part, bound=bind is not None
+        )
+
+    if isolate_files:
+        # A refresh must not overwrite files referenced by an older task or link.
+        download.directory += f"-r{download.id.hex}"
 
     # Never coalesced: two requests for the same post are two deliberate acts,
     # and the second one is usually "the first did not work" - joining them onto
@@ -265,10 +270,14 @@ async def start(
     # can start before the download carries its task id, and a request that dies
     # in the gap leaves a download nothing points at.
     download.task_id = task_id
+    if bind is not None:
+        bind(download.id)
     try:
         await session.commit()
     except IntegrityError:
-        return await _joined(session, target_platform.value, target_id, part)
+        return await _joined(
+            session, target_platform.value, target_id, part, bound=bind is not None
+        )
 
     try:
         await tasks.enqueue(task_id, endpoint=ENDPOINT)
@@ -306,7 +315,7 @@ async def start(
 
 
 async def _joined(
-    session: AsyncSession, platform: str, content_id: str, part: int | None = None
+    session: AsyncSession, platform: str, content_id: str, part: int | None, *, bound: bool
 ) -> DownloadStart:
     """Answer a request the in-flight index refused.
 
@@ -320,6 +329,9 @@ async def _joined(
     is called from three places rather than wrapped once around the end.
     """
     await session.rollback()
+    if bound:
+        # The rollback also released the caller's material lock.
+        raise QueueFull("another download was submitted concurrently; try again", retry_after=1)
     live, _ = await downloads.existing_for(session, platform, content_id, part)
     if live is None:
         # The other request settled and cleared the way between the refusal and

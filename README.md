@@ -30,35 +30,6 @@ Open source, free, and it runs on your own machine — no signup, no quota, nobo
 
 </div>
 
-## 💖 Sponsors
-
-These sponsors paid to be here, and **Douyin_TikTok_Download_API** stays free and open because of it. To sponsor the project, see my [GitHub Sponsors page](https://github.com/sponsors/evil0ctal).
-
-<div align="center">
-    <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_logo" target="_blank" rel="sponsored noopener">
-        <img src="https://tikhub.io/logo.jpeg" width="100" alt="TikHub.io - Global Social Data & API Marketplace">
-    </a>
-    <h2>
-        <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_name" target="_blank" rel="sponsored noopener"><b>TikHub.io</b></a>
-    </h2>
-    <p>Your Ultimate Social Media Data &amp; API Marketplace</p>
-    <p>
-        Professional data solutions for Douyin, Xiaohongshu, TikTok, Instagram, YouTube,
-        Twitter, and more.<br>
-        Real-time Data | Flexible APIs | Seamless Integration | Competitive Pricing with Discounts
-    </p>
-    <p>
-        Buy and sell custom APIs, services, and social media solutions on the<br>
-        TikHub.io Marketplace, alongside developers, businesses and content creators.
-    </p>
-    <p><em>Trusted by leading global influencer marketing and social media intelligence platforms</em></p>
-    <p>
-        <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_cta" target="_blank" rel="sponsored noopener"><b>→ Visit TikHub.io</b></a>
-        &nbsp;·&nbsp;
-        <a href="https://api.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_docs" target="_blank" rel="sponsored noopener">API docs</a>
-    </p>
-</div>
-
 ## 🧩 REER — a forum for reverse engineering
 
 <div align="center">
@@ -282,19 +253,16 @@ tool returns: [MCP and AI agents](./documents/en/12-mcp.md). The console shows t
 
 ## 🎙 Speech to text, on your own machine
 
-A downloaded video can be transcribed where it is stored. FunASR models — Paraformer for the
-speech, FSMN-VAD to find where someone is talking, CT-Transformer for punctuation — run in a sidecar
-on a network with no route out, so the audio never leaves the host and no API is called.
+DTK uses FSMN-VAD to find speech and SenseVoiceSmall to transcribe it locally. The
+transcriber runs in an isolated container with no external network route.
 
 - **Where:** the **Transcriptions** page in the console, a **Transcribe video** button on every
   finished download, the **Library** (one stored post, or a whole selection at once),
   `POST /api/v1/transcriptions`, or the `transcribe_video` MCP tool
-- **What you get:** one whole text per video, with numbers written as digits, exportable as `.txt`
-- **How fast:** a 3 min 13 s clip took 3.7 seconds on two CPU cores; no GPU needed
-- **What it is good at:** Mandarin. The models are the general Chinese ones, so other languages
-  come out poorly
+- **What you get:** one plain-text transcript per video, exportable as `.txt`
+- **Languages:** Mandarin, Cantonese, English, Japanese and Korean
 
-It is off by default. The guided installer asks, then downloads the ~500 MB of models and checks
+It is off by default. The guided installer asks, then downloads the ~242 MB of models and checks
 each file against its SHA-256; by hand, see [Preparing the FunASR ONNX models](./documents/en/18-funasr-models.md)
 and [Turning a stored video into text](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text).
 
@@ -332,7 +300,7 @@ bvid it stands for, so either spelling reaches the same post.
 | Signing | a_bogus, X-Bogus, X-Gnarly, X-Dynosaur and Bilibili's WBI in pure Python |
 | Identity minting | CloakBrowser, headless, in a container of its own, called over HTTP; Bilibili guests over plain HTTP, no browser |
 | Downloader | Go 1.23, standard library only, statically linked into a scratch image |
-| Transcription | FunASR ONNX (Paraformer, FSMN-VAD, CT-Transformer), offline, in a container with no network route |
+| Transcription | FunASR ONNX (SenseVoiceSmall and FSMN-VAD), offline, in a container with no network route |
 | Auth | argon2id password hashing · API keys with scopes |
 | Protocols | REST (OpenAPI) · MCP (streamable-http) · CLI |
 | Tooling | uv · ruff · mypy · pytest · Docker Compose |
@@ -535,12 +503,6 @@ The main capabilities:
 
 ## 🔄 Updating to a new release
 
-The console keeps an eye out for you: `system.check_updates` is on by default,
-and if a newer release exists you get one notice after signing in, at most once
-a day. That request goes from **your browser** to GitHub — the server never
-sends anything outward, so it does not tell anyone this instance exists. Turn it
-off in Settings if you would rather it did not.
-
 If you installed with the script, it is one command in the install directory:
 
 ```bash
@@ -660,38 +622,6 @@ closed-source products**. The grant is irrevocable. In return the licence asks y
   notice, with any copy you distribute
 - State what you changed, in files you modified
 - Accept that it comes with no warranty
-
-### A request from the author
-
-This project is given away, and it stays free because sponsors pay for it rather than
-users. **If you are making money from it, please consider sponsoring instead of only
-taking.**
-
-This is a request, not a licence condition — Apache 2.0 permits commercial use, and
-nothing above takes that back.
-
-## ☕️ Support the author
-
-The sponsors above pay for the **project**. This section is for the **person who
-maintains it**, and is entirely optional.
-
-| Network | Address |
-|---|---|
-| Solana | `HvtkxmDERbNXfCoojpdFAYN5mSWowjpXgedsG9eF7y9z` |
-| Tron (TRC20) | `TQwSM2vjcnrdRU7gY7KNp2tCgMnK33azkT` |
-| Ethereum (ERC20) | `0x2f210FdfD981B59eC130370E5b1Aa8A6a06fb5Ad` |
-| BNB Smart Chain (BEP20) | `0x2f210FdfD981B59eC130370E5b1Aa8A6a06fb5Ad` |
-| Bitcoin | `bc1q785j55cxlnjqe8lkwy8cq57t8t9vn3ak9tlsfy` |
-
-These networks carry the usual major tokens. **USDT on Tron (TRC20) or Solana** is the
-easiest to receive, and the cheapest to send.
-
-> **Send only on the network an address is listed under.** A transfer on the wrong chain
-> cannot be recovered by anybody.
-> Ethereum and BNB Smart Chain share one address on purpose: both are EVM chains, and
-> the same key controls it.
-
-[GitHub Sponsors](https://github.com/sponsors/evil0ctal) works too.
 
 ### What you are responsible for
 

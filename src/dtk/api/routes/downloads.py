@@ -24,13 +24,19 @@ download spends an identity and consumes disk, which no read scope should imply.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path as FsPath
 from typing import Any, Final
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from dtk.api.deps import Principal, enforce_rate_limit
 from dtk.api.routes import transcriptions as transcription_routes
@@ -42,11 +48,11 @@ from dtk.api.routes.support import (
     ok,
 )
 from dtk.core.config import BootstrapSettings
-from dtk.core.errors import DownloaderDown, InvalidParam, NotConfigured, NotFound
+from dtk.core.errors import DownloaderDown, InvalidParam, NotConfigured, NotFound, Unauthenticated
 from dtk.core.logging import get_logger
 from dtk.core.types import DownloadState, Platform, Scope, UserRole
-from dtk.media import plan
-from dtk.ops import capacity
+from dtk.db.models import MediaDownload
+from dtk.media import download_links, plan
 from dtk.services import download_requests, downloads, transcriptions
 
 log = get_logger(__name__)
@@ -156,7 +162,7 @@ async def start_download(
 PROGRESS_LOOKUP_LIMIT: Final = 8
 
 
-async def _live_progress(request: Request, rows: Sequence[Any]) -> dict[str, dict[str, Any]]:
+async def live_progress(request: Request, rows: Sequence[Any]) -> dict[str, dict[str, Any]]:
     """Ask the sidecar how far along the in-flight downloads are.
 
     Read from the sidecar rather than stored, because the durable record is
@@ -168,8 +174,13 @@ async def _live_progress(request: Request, rows: Sequence[Any]) -> dict[str, dic
     restart - means the row draws without a bar, which is what it did before.
     A progress bar is not worth failing a listing over.
     """
+    return await download_progress(request.app.state.settings, rows)
+
+
+async def download_progress(
+    settings: BootstrapSettings, rows: Sequence[Any]
+) -> dict[str, dict[str, Any]]:
     live = [row for row in rows if row.state in downloads.LIVE_STATES][:PROGRESS_LOOKUP_LIMIT]
-    settings: BootstrapSettings = request.app.state.settings
     if not live or not settings.downloader_url:
         return {}
 
@@ -481,7 +492,7 @@ async def _described(
         request.state.db, [(row.platform, row.content_id) for row in rows]
     )
     # Only the in-flight rows cost anything here, and only while there are any.
-    progress = await _live_progress(request, rows)
+    progress = await live_progress(request, rows)
     transcribed = await _transcriptions_for(request, principal, rows)
     return [
         {
@@ -608,7 +619,14 @@ async def get_file(
     Content-Disposition that makes a browser save rather than render it.
     """
     principal.require(Scope.MEDIA_READ)
-    row = await downloads.get(request.state.db, download_id)
+    row, entry, target = await _stored_file(request.state.db, download_id, name)
+    return _file_attachment(row, entry, target, name)
+
+
+async def _stored_file(
+    db: AsyncSession, download_id: uuid.UUID, name: str
+) -> tuple[MediaDownload, dict[str, Any], FsPath]:
+    row = await downloads.get(db, download_id)
     if row is None:
         raise NotFound("no such download", details={"download_id": str(download_id)})
     if row.files_removed_at is not None:
@@ -627,23 +645,18 @@ async def get_file(
             details={"download_id": str(download_id), "name": name},
         )
 
-    # Two independent checks, because one of them being enough is exactly the
-    # assumption path traversal is built on. The name came out of the stored
-    # record rather than off the wire, and the resolved path still has to land
-    # inside the media root.
-    root = FsPath(capacity.MEDIA_PATH).resolve()
-    try:
-        target = (root / str(row.directory) / name).resolve()
-        target.relative_to(root)
-    except (ValueError, OSError):
-        log.warning("media.path_escaped", download_id=str(download_id))
-        raise NotFound("no such file", details={"download_id": str(download_id)}) from None
-    if not target.is_file():
+    target = downloads.stored_file_path(row, name)
+    if target is None:
         raise NotFound(
             "the record lists this file but it is not on the volume",
             details={"download_id": str(download_id), "name": name},
         )
+    return row, entry, target
 
+
+def _file_attachment(
+    row: MediaDownload, entry: dict[str, Any], target: FsPath, name: str
+) -> FileResponse:
     # Not `name`: on the volume that is `video.mp4`, which is fine inside the
     # post's own directory and useless in a browser's downloads folder. The
     # naming policy lives with the rest of it in dtk.media.plan.
@@ -652,6 +665,119 @@ async def get_file(
         media_type=str(entry.get("content_type") or "application/octet-stream"),
         filename=plan.export_name(str(row.platform), str(row.content_id), name),
     )
+
+
+async def _check_shared_file(
+    db: AsyncSession, row: MediaDownload, target: FsPath, name: str, sha256: str
+) -> None:
+    if row.directory.endswith(f"-r{row.id.hex}"):
+        return
+    others = await downloads.sharing_directory(db, row.directory)
+    shared = any(
+        other.id != row.id
+        and (
+            other.state in downloads.LIVE_STATES
+            or any(
+                isinstance(item, dict) and item.get("name") == name for item in other.files or []
+            )
+        )
+        for other in others
+    )
+    if not shared:
+        return
+
+    def digest() -> str:
+        with target.open("rb") as source:
+            return hashlib.file_digest(source, "sha256").hexdigest()
+
+    try:
+        check = await run_in_threadpool(digest)
+    except OSError:
+        check = None
+    if check != sha256:
+        raise NotFound("This version of the stored file is no longer available.")
+
+
+@router.post(
+    "/{download_id}/files/{name}/link",
+    summary="Create a temporary video download link",
+    openapi_extra={I18N_KEY: "downloads_create_link"},
+)
+async def create_file_link(
+    request: Request,
+    download_id: uuid.UUID = DOWNLOAD_ID,
+    name: str = Path(description="The stored video file name."),
+    principal: Principal = Depends(enforce_rate_limit),
+) -> Any:
+    """Issue a short-lived URL for a stored video with a checksum."""
+    principal.require(Scope.MEDIA_READ)
+    data = await signed_media(
+        request.state.db, request.app.state.settings, download_id, name, kinds=("video",)
+    )
+    result = ok(request, {key: data[key] for key in ("download_path", "expires_at", "sha256")})
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
+async def signed_media(
+    db: AsyncSession,
+    settings: BootstrapSettings,
+    download_id: uuid.UUID,
+    name: str,
+    *,
+    kinds: tuple[str, ...] = ("video", "image"),
+) -> dict[str, Any]:
+    row, entry, target = await _stored_file(db, download_id, name)
+    sha256 = entry.get("sha256")
+    if (
+        entry.get("kind") not in kinds
+        or not isinstance(sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", sha256)
+    ):
+        kind = "video" if kinds == ("video",) else "media file"
+        raise InvalidParam(f"A temporary link requires a stored {kind} with a SHA-256 checksum.")
+    await _check_shared_file(db, row, target, name, sha256)
+    token, expires = download_links.issue(settings.secret_key, download_id, name, sha256)
+    path = f"{router.prefix}/{download_id}/files/{quote(name, safe='')}/signed"
+    return {
+        "download_path": f"{path}?download_token={token}",
+        "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
+        "sha256": sha256,
+        "filename": plan.export_name(row.platform, row.content_id, name),
+        "bytes": target.stat().st_size,
+    }
+
+
+@router.get(
+    "/{download_id}/files/{name}/signed",
+    summary="Download a stored file using a temporary link",
+    openapi_extra={I18N_KEY: "downloads_signed_file"},
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/octet-stream": {}}, "description": "The stored video."}
+    },
+)
+async def get_file_with_link(
+    request: Request,
+    download_id: uuid.UUID = DOWNLOAD_ID,
+    name: str = Path(description="The stored video file name."),
+    download_token: str = Query(
+        default="", max_length=142, description="Temporary file access token."
+    ),
+) -> FileResponse:
+    """Serve the stored file named by an unexpired signed token."""
+    sha256 = download_links.verify(
+        request.app.state.settings.secret_key, download_id, name, download_token
+    )
+    if sha256 is None:
+        raise Unauthenticated("The video download link is invalid or expired.")
+    row, entry, target = await _stored_file(request.state.db, download_id, name)
+    if entry.get("kind") not in ("video", "image") or entry.get("sha256") != sha256:
+        raise NotFound("This version of the stored file is no longer available.")
+    await _check_shared_file(request.state.db, row, target, name, sha256)
+    result = _file_attachment(row, entry, target, name)
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
 
 
 @router.post(

@@ -449,6 +449,20 @@ class TestWorkerPath:
         assert params == {"content_id": "7372484719365098803"}
         assert [call["proxy"] for call in built] == [PROXY_URL] * len(built)
 
+    async def test_a_video_submission_resolves_the_selected_part_without_fetching_content(
+        self, monkeypatch
+    ):
+        fake_client(monkeypatch, {"abc123": "https://www.bilibili.com/video/BV1fy4y1n7m9?p=2"})
+        run = TaskRun(
+            id=uuid.uuid4(),
+            endpoint=TaskWorker.PARSE_ENDPOINT,
+            params={"url": "https://b23.tv/abc123", "video_target_only": True},
+        )
+
+        result = await a_worker(CountingEgress())._execute(run)
+
+        assert result == {"url": "https://www.bilibili.com/video/BV1fy4y1n7m9?p=2"}
+
     async def test_a_worker_without_an_egress_refuses_to_expand(self, monkeypatch):
         """Fail closed: a wiring mistake must not become a request from this host."""
         built = fake_client(monkeypatch, {"abc123": DOUYIN_VIDEO})

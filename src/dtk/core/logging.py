@@ -49,6 +49,7 @@ _PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 _MASK = "[REDACTED]"
+_DOWNLOAD_TOKEN_QUERY = re.compile(r"([?&]download_token=)[^&\s]*")
 
 
 def _truncate_params(text: str) -> str:
@@ -62,6 +63,15 @@ def redact(_logger: Any, _name: str, event: MutableMapping[str, Any]) -> Mutable
         elif isinstance(event[key], str):
             event[key] = _truncate_params(event[key])
     return event
+
+
+def _redact_access_log(record: logging.LogRecord) -> bool:
+    args = record.args
+    # Uvicorn access records carry the request path in the third argument.
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        path = _DOWNLOAD_TOKEN_QUERY.sub(r"\g<1>" + _MASK, args[2])
+        record.args = (*args[:2], path, *args[3:])
+    return True
 
 
 #: Third-party loggers pinned quieter than the application's own level.
@@ -80,6 +90,7 @@ def configure(level: str = "info", json_output: bool = True) -> None:
     )
     for name in QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("uvicorn.access").addFilter(_redact_access_log)
     renderer: Any = (
         structlog.processors.JSONRenderer()
         if json_output

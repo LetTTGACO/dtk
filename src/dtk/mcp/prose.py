@@ -243,7 +243,7 @@ def timeout_message(
         f"The request{where} is still running after {int(seconds)} seconds, so this tool "
         "call returned before it finished. Nothing was lost: the work continues in the "
         f"background as task {task_id}.",
-        f"Call get_task_result with task_id={task_id} in a little while to collect it.",
+        f"Call get_task with result_id={task_id} in a little while to collect it.",
     ]
     if snapshot is not None:
         lines.append(summarize_pool(snapshot))
@@ -272,34 +272,6 @@ def expired_result_message(task_id: str, endpoint: str | None = None) -> str:
     )
 
 
-def unfinished_task_message(task_id: str, state: str, snapshot: PoolSnapshot | None) -> str:
-    """Answer for ``get_task_result`` on a task that has not settled yet."""
-    text = (
-        f"Task {task_id} is {state}; it has not produced a result yet. Wait a little and ask again."
-    )
-    if snapshot is not None:
-        text += " " + summarize_pool(snapshot)
-    return text
-
-
-def unsettled_media_message(kind: str, identifier: str, state: str, error: str | None) -> str:
-    """Answer for a download or transcription that ended without its result.
-
-    Both workers record these as an outcome rather than raising - a post with no
-    fetchable mirror, a video ffmpeg cannot read - so the task itself succeeds.
-    Reading only the task, the tools answered status "ok" for a download that
-    stored nothing and a transcription that has no text.
-    """
-    if kind == "download":
-        again = "Call download_media again to start over; it re-reads the post for fresh links."
-    else:
-        again = "Call transcribe_video again with refresh=true once the cause is fixed."
-    if state == "cancelled":
-        return f"The {kind} {identifier} was cancelled before it finished. {again}"
-    reason = _sentence(error) or "No reason was recorded."
-    return f"The {kind} {identifier} failed. {reason} {again}"
-
-
 __all__ = [
     "TOOL_LANGUAGE",
     "describe",
@@ -310,6 +282,4 @@ __all__ = [
     "guest_fallback_note",
     "summarize_pool",
     "timeout_message",
-    "unfinished_task_message",
-    "unsettled_media_message",
 ]

@@ -3,7 +3,7 @@
 #
 # Two properties shape this image:
 #
-#   1. Offline by construction. The ASR, VAD and punctuation models are not
+#   1. Offline by construction. The SenseVoiceSmall and VAD models are not
 #      downloaded while the container starts; compose mounts operator-supplied
 #      model directories read-only at /models/funasr and places the service on
 #      an internal network with no internet gateway.

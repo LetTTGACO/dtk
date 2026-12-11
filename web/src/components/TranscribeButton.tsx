@@ -121,7 +121,7 @@ export function TranscribeButton({
     (id) =>
       apiPost(
         paths.transcriptions.create,
-        { download_id: id, normalize: true, refresh: false },
+        { download_id: id, refresh: false },
         { awaitTask: false },
       ),
     {

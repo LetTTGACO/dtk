@@ -27,6 +27,7 @@ from dtk.core.logging import get_logger
 from dtk.core.types import Outcome, Platform
 from dtk.identity.pool import LiveIdentity
 from dtk.ops.masking import scrub
+from dtk.platforms.douyin.endpoints import ACCOUNT_SESSION
 
 log = get_logger(__name__)
 
@@ -316,7 +317,11 @@ async def probe_session(
             detail=scrub(classification.detail) if classification.detail else None,
         )
 
-    logged_in, account, reason, detail = read_session(identity.platform, response.json())
+    decoded = response.json()
+    if call.endpoint == ACCOUNT_SESSION:
+        logged_in, account, reason, detail = _read_douyin_account(decoded)
+    else:
+        logged_in, account, reason, detail = read_session(identity.platform, decoded)
     return SessionProbe(
         logged_in=logged_in,
         account_id=account,
@@ -325,6 +330,23 @@ async def probe_session(
         latency_ms=response.elapsed_ms,
         detail=detail,
     )
+
+
+def _read_douyin_account(payload: Any) -> tuple[bool, str | None, str, str | None]:
+    """The self-profile names a signed-in user, never a guest device uid."""
+    if not isinstance(payload, dict):
+        return False, None, "refused", None
+    data = payload.get("data")
+    profile = {**payload, **data} if isinstance(data, dict) else payload
+    code = payload.get("status_code", profile.get("status_code"))
+    if code == 8 or (code == 0 and "user" in profile and profile["user"] is None):
+        return False, None, "signed_out", None
+    user = profile.get("user")
+    if code == 0 and isinstance(user, dict):
+        account = _text(user.get("uid_str") or user.get("uid"))
+        if account and account.isascii() and account.isdecimal() and int(account):
+            return True, account, "live", None
+    return False, None, "refused", None
 
 
 def _read_bilibili_nav(payload: dict[str, Any]) -> tuple[bool, str | None, str, str | None]:

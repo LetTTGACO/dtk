@@ -47,6 +47,7 @@ _POLICIES: dict[str, EndpointPolicy] = {
         # and would quietly discount a real refusal if the endpoint were ever
         # called through the ordinary pipeline.
         EndpointPolicy("douyin.session_check", capacity=3, refill_per_sec=0.20, risk_weight=1.0),
+        EndpointPolicy("douyin.account_session", capacity=3, refill_per_sec=0.20, risk_weight=1.0),
         EndpointPolicy("tiktok.session_check", capacity=3, refill_per_sec=0.20, risk_weight=1.0),
         EndpointPolicy("douyin.content_detail", capacity=5, refill_per_sec=0.30, risk_weight=1.0),
         EndpointPolicy("douyin.author_profile", capacity=4, refill_per_sec=0.20, risk_weight=1.2),

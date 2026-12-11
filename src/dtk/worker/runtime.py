@@ -31,6 +31,7 @@ from dtk.core.types import Platform
 from dtk.db.models import Identity as IdentityRow
 from dtk.db.models import Proxy as ProxyRow
 from dtk.identity.pool import IdentityPool
+from dtk.services import collection_processing
 from dtk.services.fetch import FetchService
 from dtk.worker.loop import PeriodicLoop
 from dtk.worker.main import DatabaseTaskStore, SessionFactory, TaskWorker, WorkerOptions
@@ -331,11 +332,21 @@ async def build_runtime(
     # queue, and an operator turning it off should not also turn off retention.
     watcher = Watcher(config=config_source, options=watcher_options)
 
+    async def queue_collection_processing() -> None:
+        await collection_processing.tick(config_source())
+
     loops = [
         PeriodicLoop("pool_filler", filler_options.interval_seconds, filler.tick),
         PeriodicLoop("proxy_prober", prober_options.interval_seconds, prober.tick),
         PeriodicLoop("maintenance", maintenance_options.interval_seconds, maintenance.tick),
         PeriodicLoop("watchlist", watcher_options.interval_seconds, watcher.tick),
+        PeriodicLoop(
+            "collection_scan",
+            watcher_options.collection_interval_seconds,
+            watcher.tick_collections,
+            jitter=0.0,
+        ),
+        PeriodicLoop("collection_processing", 5.0, queue_collection_processing),
     ]
     closers: list[Callable[[], Any]] = [transport.close, prober.aclose, notifier.aclose]
     if downloader is not None:

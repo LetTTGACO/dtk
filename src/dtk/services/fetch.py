@@ -187,6 +187,7 @@ class FetchContext:
     #: answer is still WRITTEN back, because "do not read the cache" and "do not
     #: keep this" are different requests and only the first one was asked for.
     refresh: bool = False
+    guest_only: bool = False
     #: Return the request as it went out - signed URL, headers and jar - so the
     #: caller can reproduce it outside this instance. Requires `identity:manage`
     #: and is audited, because the answer contains a credential. Implies
@@ -730,6 +731,10 @@ class FetchService:
                 details={"endpoint": endpoint, "field": "identity"},
             )
         login = spec.login_for(params) if spec is not None else LoginNeed.NONE
+        if ctx.guest_only:
+            if ctx.identity_id or login is LoginNeed.REQUIRED:
+                raise InvalidParam("a guest-only read cannot use a signed-in identity")
+            login = LoginNeed.GUEST_ONLY
         digest = cache.cache_key(
             endpoint, params, include_raw=ctx.include_raw, egress=ctx.request_proxy
         )
@@ -741,7 +746,7 @@ class FetchService:
         # would keep it correct, but it would still put private content in a
         # cache several other code paths can reach, for a saving that does not
         # exist - pinning is a deliberate, low-volume act.
-        cacheable = cache_ttl > 0 and ctx.identity_id is None
+        cacheable = cache_ttl > 0 and ctx.identity_id is None and not ctx.guest_only
         # `explain` reads the cache the way `refresh` does - not at all. An
         # explanation is a description of the call that produced the answer
         # being returned; served from cache there is no such call, and

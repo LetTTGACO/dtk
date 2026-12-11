@@ -197,18 +197,19 @@ parse_url → download_media(url) → transcribe_video(download_id)
 
 ### `transcribe_video`
 
-Pass the `download_id` from `download_media`, optional `normalize` (default `true`), and optional `refresh`. It needs `transcription:write`, and the transcriber compose profile has to be running. FunASR handles mixed Chinese and English; contextual Chinese ITN converts spoken numbers, dates, amounts and similar expressions. A finished transcript of the same video is reused unless `refresh` is true, and reuse also distinguishes normalization mode, engine version and the instance's fallback/fail policy; a request made while one is running joins it. The tool waits up to `api.mcp_tool_timeout`, then returns the full text, or `pending` with a `message`, the `task_id` and the `transcription_id`. A failed or cancelled transcription is a tool error that says why.
+Pass the `download_id` from `download_media` and optional `refresh`. The tool needs
+`transcription:write` and a running transcriber. The same request joins a running
+transcription or returns the stored transcript. Use `refresh: true` to run it again
+after it finishes. The tool waits up to `api.mcp_tool_timeout` for the result.
+If it is still running, it returns `pending` with `message`, `task_id` and
+`transcription_id`. A failed or cancelled transcription returns a tool error.
 
-When the client supplies MCP's `_meta.progressToken`, the same tool call also emits
-`notifications/progress` while it waits. Updates name the current pipeline stage
-(`queued`, `decode`, `vad`, `asr`, `punctuation`, `normalization`, or `done`), and ASR updates
-include media progress plus only the newly recognized provisional text. That text is
-append-only raw ASR output: punctuation and Chinese number/date normalization happen
-after recognition, so the final tool result is authoritative and may revise it. Clients
-that do not request or display MCP progress keep the original behaviour and see only the
-final result. Progress is a client UI channel and is not guaranteed to enter the model's
-context. Dify's built-in MCP client currently belongs to this non-live category because it
-does not attach a progress callback to `tools/call` and ignores progress notifications.
+Clients that supply MCP's `_meta.progressToken` receive `notifications/progress` with
+the current stage and the newly recognised text. The final response contains the whole transcript.
+
+Clients that do not request or display MCP progress only see the final result. Progress is a client UI
+channel and is not guaranteed to enter the model's context. Dify's built-in MCP client does not attach
+a progress callback to `tools/call` and ignores progress notifications.
 
 ### `get_task_result`
 

@@ -227,7 +227,8 @@ jobs:
             --cache-from type=gha,scope=${{ matrix.name }} .
           docker run --rm --network none --read-only dtk-transcriber:smoke python -c '
           import subprocess
-          import imageio_ffmpeg, onnxruntime, funasr_onnx, wetext
+          import imageio_ffmpeg, onnxruntime
+          from funasr_onnx import Fsmn_vad, SenseVoiceSmall
           import app
           subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-version"], check=True, capture_output=True)
           print("onnxruntime", onnxruntime.__version__)

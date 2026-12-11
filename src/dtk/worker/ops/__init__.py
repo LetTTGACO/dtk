@@ -113,6 +113,8 @@ def _handlers() -> Mapping[str, OperationHandler]:
     from dtk.worker.ops import (
         archive_sweep,
         backup,
+        collection_processing,
+        collection_scan,
         diagnose,
         identity_mint,
         identity_session,
@@ -138,6 +140,11 @@ def _handlers() -> Mapping[str, OperationHandler]:
             "media.transcribe": media_transcribe.run,
             "archive.availability": archive_sweep.run,
             "archive.backfill": archive_sweep.backfill,
+            "collection.preview": collection_scan.preview,
+            "collection.folders": collection_scan.folders,
+            "collection.scan": collection_scan.scan,
+            "collection.process": collection_processing.run,
+            "collection.channel_test": collection_processing.test_channel,
         }
     )
 
@@ -159,6 +166,11 @@ ENDPOINTS: Final[frozenset[str]] = frozenset(
         "media.transcribe",
         "archive.availability",
         "archive.backfill",
+        "collection.preview",
+        "collection.folders",
+        "collection.scan",
+        "collection.process",
+        "collection.channel_test",
     }
 )
 

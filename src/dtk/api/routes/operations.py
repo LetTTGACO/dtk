@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from dtk.api import envelope
 from dtk.api.deps import Principal
 from dtk.api.routes.support import language, ok, request_id
+from dtk.core.config import Config
 from dtk.core.errors import ErrorCode, Internal, TaskNotFound
 from dtk.core.logging import get_logger
 from dtk.core.redis import get_redis
@@ -124,6 +125,11 @@ class Maintenance(StrEnum):
     #: Walk one author's history past the first page. Operator-triggered and
     #: genuinely rare, unlike a download.
     ARCHIVE_BACKFILL = "archive.backfill"
+    COLLECTION_PREVIEW = "collection.preview"
+    COLLECTION_FOLDERS = "collection.folders"
+    COLLECTION_SCAN = "collection.scan"
+    COLLECTION_PROCESS = "collection.process"
+    COLLECTION_CHANNEL_TEST = "collection.channel_test"
 
 
 def endpoint_name(platform: Platform, operation: Operation) -> str:
@@ -243,10 +249,18 @@ _OPERATOR_TASKS: Final[frozenset[str]] = frozenset(
         Maintenance.PROXY_TEST.value,
         Maintenance.DIAGNOSE.value,
         Maintenance.NOTIFY_TEST.value,
+        Maintenance.COLLECTION_PREVIEW.value,
+        Maintenance.COLLECTION_FOLDERS.value,
+        Maintenance.COLLECTION_SCAN.value,
+        Maintenance.COLLECTION_PROCESS.value,
     }
 )
 _ADMIN_TASKS: Final[frozenset[str]] = frozenset(
-    {Maintenance.BACKUP.value, Maintenance.BACKUP_RESTORE.value}
+    {
+        Maintenance.BACKUP.value,
+        Maintenance.BACKUP_RESTORE.value,
+        Maintenance.COLLECTION_CHANNEL_TEST.value,
+    }
 )
 
 
@@ -294,9 +308,31 @@ async def submit(
     row sits queued until the orphan sweep recovers it a few minutes later,
     which is a delay rather than a loss.
     """
-    session = request.state.db
+    return await submit_task(
+        request.state.db,
+        request.app.state.config,
+        endpoint=endpoint,
+        params=params,
+        api_key_id=principal.api_key_id,
+        is_demo=principal.role is UserRole.DEMO,
+        coalesce=coalesce,
+        publish=publish,
+    )
+
+
+async def submit_task(
+    session: AsyncSession,
+    config: Config,
+    *,
+    endpoint: str,
+    params: dict[str, Any],
+    api_key_id: uuid.UUID | None,
+    is_demo: bool = False,
+    coalesce: bool = True,
+    publish: bool = True,
+) -> tuple[uuid.UUID, TaskState]:
+    """Admit and queue one operation, optionally sharing identical recent work."""
     cleaned = _clean(params)
-    is_demo = principal.role is UserRole.DEMO
     digest = _digest(endpoint, cleaned, is_demo=is_demo)
 
     if coalesce:
@@ -308,11 +344,9 @@ async def submit(
     # Checked after the coalescing attempt: joining work that is already queued
     # adds nothing to the backlog, and refusing it would turn a full queue into
     # a failure for callers who were about to get an answer for free.
-    await _refuse_when_the_queue_is_full(request, endpoint)
+    await _refuse_when_the_queue_is_full(config, endpoint)
 
-    task_id = await tasks.create(
-        session, endpoint, cleaned, api_key_id=principal.api_key_id, is_demo=is_demo
-    )
+    task_id = await tasks.create(session, endpoint, cleaned, api_key_id=api_key_id, is_demo=is_demo)
     # Commit before the worker can pop the id off the queue: the row has to be
     # visible to another process by the time it looks the task up. This is now
     # true rather than merely intended - `create` writes the row and nothing
@@ -375,11 +409,11 @@ _OPERATOR_TRIGGERED: Final[frozenset[str]] = frozenset(
 )
 
 
-async def _refuse_when_the_queue_is_full(request: Request, endpoint: str) -> None:
+async def _refuse_when_the_queue_is_full(config: Config, endpoint: str) -> None:
     """Apply the queue ceiling to everything but the operator-triggered jobs."""
     if endpoint in _OPERATOR_TRIGGERED:
         return
-    await tasks.refuse_when_queue_full(request.app.state.config, endpoint=endpoint)
+    await tasks.refuse_when_queue_full(config, endpoint=endpoint)
 
 
 def accepted(request: Request, task_id: uuid.UUID, state: TaskState) -> JSONResponse:

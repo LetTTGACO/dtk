@@ -599,10 +599,6 @@ class TranscriptionRequest(Body):
     """Start or reuse a transcription for one stored video."""
 
     download_id: uuid.UUID = Field(description="Download UUID containing the source video.")
-    normalize: bool = Field(
-        default=True,
-        description="Apply contextual Chinese inverse text normalization to the transcript.",
-    )
     refresh: bool = Field(
         default=False,
         description="Create a new transcription instead of reusing a completed match.",

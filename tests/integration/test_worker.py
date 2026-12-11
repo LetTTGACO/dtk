@@ -1123,6 +1123,8 @@ async def test_the_worker_process_assembles(db_engine, redis_client):
             "proxy_prober",
             "maintenance",
             "watchlist",
+            "collection_scan",
+            "collection_processing",
         ]
         assert runtime.worker.inflight == 0
         assert runtime.worker.stopping is False

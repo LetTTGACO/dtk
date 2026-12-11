@@ -370,7 +370,7 @@ make smoke        # ./scripts/smoke.sh
 
 ### 颜色只来自 token
 
-`.ts` 和 `.tsx` 里不允许出现十六进制颜色字面量。`local/no-raw-hex-color` 会在这些文件里出现一个时让构建失败，字符串里和模板字面量里都算，`tests/unit/test_repo_hygiene.py` 再对同一批文件兜一次底。ESLint 在这里根本不解析 CSS，所以 `.module.css` 里的十六进制颜色靠的是约定而不是检查——目前树里唯一刻意的例外是赞助标识后面那块白底，它就地写了注释。用 `var(--accent)`、`var(--danger)`、`var(--bg-raised)`。
+`.ts` 和 `.tsx` 里不允许出现十六进制颜色字面量。`local/no-raw-hex-color` 会在这些文件里出现一个时让构建失败，字符串里和模板字面量里都算，`tests/unit/test_repo_hygiene.py` 再对同一批文件兜一次底。ESLint 在这里根本不解析 CSS，所以 `.module.css` 里的十六进制颜色靠的是约定而不是检查。用 `var(--accent)`、`var(--danger)`、`var(--bg-raised)`。
 
 两套主题都是完整实现，而不是“一套底色加一层滤镜”，`tests/unit/test_repo_hygiene.py` 断言深色块和浅色块定义的 token 名完全一致。只在一边定义的 token 会精确地、悄无声息地弄坏一个主题里的一种颜色。
 

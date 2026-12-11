@@ -68,9 +68,7 @@ async def _start(
         return await transcription_requests.start(
             session,
             config=config,
-            normalization_failure_policy="fallback",
             download_id=download_id,
-            normalize=True,
             refresh=False,
         )
 

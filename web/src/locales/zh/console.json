@@ -26,7 +26,7 @@
     "downloads": "下载",
     "transcriptions": "视频转写",
     "library": "资料库",
-    "watchlist": "关注列表",
+    "watchlist": "订阅列表",
     "scheduler": "调度器",
     "mcp": "MCP"
   },
@@ -102,7 +102,7 @@
     },
     "about": {
       "title": "关于",
-      "description": "许可协议、版权与赞助商。"
+      "description": "项目来源、版权与许可协议。"
     }
   },
   "shell": {
@@ -811,8 +811,7 @@
     "managed": {
       "demo": "在上方的「演示模式」卡片中开关",
       "endpointAccess": "在「接口访问控制」页面编辑",
-      "notifications": "在「通知」页面编辑",
-      "system": "在「系统信息」页面编辑"
+      "notifications": "在「通知」页面编辑"
     },
     "source": {
       "database": "数据库覆盖",
@@ -869,7 +868,6 @@
       "api": "接口",
       "security": "安全",
       "notify": "通知",
-      "system": "系统",
       "other": "其它",
       "archive": "内容归档",
       "capacity": "容量",
@@ -887,7 +885,6 @@
       "api": "防滥用限额、长轮询上限与默认响应语言。",
       "security": "这一组全部是敏感项：白名单、CORS 与下载代理。",
       "notify": "总开关、通道与默认告警语言。",
-      "system": "实例级行为，包含默认开启、每天一次的更新检查。",
       "other": "没有独立分组的配置项。",
       "archive": "任务结果过期后本实例会保留什么。归档保存作品的当前状态，旁边的指标历史保存它如何变化。",
       "capacity": "磁盘接近写满时本实例的行为：先告警，再暂停后台写入——但绝不删除数据。",
@@ -1104,21 +1101,6 @@
       "description": "各表行数为估算值。数据库大小：{size}。",
       "emptyTitle": "没有表级数据",
       "emptyDescription": "服务端无法读取存储统计。"
-    },
-    "updates": {
-      "title": "检查更新",
-      "description": "默认开启。发起请求的是你的浏览器而不是这台服务器：它每天问一次 GitHub 有没有新版本，所以请求里不带任何关于这个部署的信息。关闭后就不再询问。",
-      "outbound": "这项检查会从你的浏览器向 github.com 发起一次外网请求。不允许外连的部署环境请保持关闭。",
-      "toggle": "允许检查更新",
-      "toggleHint": "作为运行配置存储，重启后依然有效。",
-      "check": "立即检查",
-      "latest": "最新版本：{tag}",
-      "upToDate": "已是最新版本 {tag}",
-      "openReleases": "打开发布页",
-      "httpError": "GitHub 返回 HTTP {status}。",
-      "networkError": "请求没有完成。当前部署可能没有外网访问权限。",
-      "saved": "已保存",
-      "saveFailed": "保存更新检查设置失败"
     },
     "notConfigured": "未配置",
     "notConfiguredProfile": "未配置：这台机器没有运行 {profile} profile",
@@ -1818,6 +1800,7 @@
       "archive": "内容归档",
       "downloads": "媒体下载",
       "transcriptions": "视频转写",
+      "video-tasks": "视频任务",
       "tasks": "任务",
       "tools": "基础工具",
       "admin": "管理",
@@ -2039,7 +2022,6 @@
       "preview": "转写内容",
       "duration": "时长",
       "model": "模型",
-      "normalization": "文本归一化",
       "created": "创建时间",
       "finished": "完成时间"
     },
@@ -2048,11 +2030,6 @@
       "allPlatforms": "全部平台",
       "search": "搜索转写记录",
       "searchPlaceholder": "转写文字、标题或作品 ID"
-    },
-    "normalization": {
-      "applied": "已应用",
-      "requested": "已请求",
-      "off": "未开启"
     },
     "empty": {
       "title": "还没有转写记录",
@@ -2076,7 +2053,7 @@
       "created": "创建时间",
       "started": "开始时间",
       "finished": "完成时间",
-      "provisional": "临时文本。标点和数字格式会在整段录音处理完后统一加上。",
+      "provisional": "目前已识别的文字。",
       "openDownload": "查看对应的下载",
       "openInLibrary": "在资料库中查看"
     },
@@ -2102,9 +2079,7 @@
       "queued": "排队中",
       "decode": "解码音频",
       "vad": "检测语音片段",
-      "asr": "识别语音",
-      "punctuation": "添加标点",
-      "normalization": "规范数字写法"
+      "asr": "识别语音"
     },
     "page": {
       "range": "第 {from}-{to} 条，共 {total} 条",
@@ -2532,6 +2507,116 @@
     },
     "exportVideo": "导出视频文件"
   },
+  "collectionSubscriptions": {
+    "article": "文章",
+    "modeLabel": "发现新作品后",
+    "completion": "完成通知",
+    "mode": {
+      "watch": "仅监测",
+      "download": "自动下载",
+      "transcribe": "下载并转录"
+    },
+    "completionHint": {
+      "watch": "登记新作品后发送。",
+      "download": "媒体文件保存后发送。",
+      "transcribe": "转录正文可读取后发送。"
+    },
+    "channel": {
+      "entry": "管理通知渠道",
+      "title": "收藏通知渠道",
+      "description": "收藏订阅可选用这里的 Webhook 接收完成通知。",
+      "add": "添加通知渠道",
+      "edit": "编辑渠道",
+      "name": "渠道名称",
+      "address": "Webhook 地址",
+      "addressHint": "支持 HTTP 和 HTTPS，可填写局域网地址。",
+      "replaceHint": "留空会保留原地址。",
+      "empty": "还没有配置完成通知渠道。",
+      "usage": "{count} 条订阅使用",
+      "test": "发送测试",
+      "testSent": "接收端已确认测试通知",
+      "off": "不发送"
+    },
+    "processing": {
+      "title": "处理记录",
+      "pending": "等待处理",
+      "downloading": "下载中",
+      "transcribing": "转录中",
+      "saving_article": "正在保存文章",
+      "notifying": "等待投递",
+      "done": "已完成",
+      "delivered": "已送达",
+      "failed": "处理失败",
+      "deliveryFailed": "投递失败",
+      "download": "查看下载",
+      "transcript": "查看转录",
+      "noText": "没有可用的转录正文",
+      "imageAlbum": "图文已下载，无需转录",
+      "articleSaved": "文章已保存",
+      "retry": "重试通知"
+    },
+    "collections": "收藏列表",
+    "watchlist": "关注列表",
+    "subscribe": "订阅收藏夹",
+    "edit": "编辑",
+    "confirm": "确认订阅",
+    "next": "下一步",
+    "label": "显示名称（可选）",
+    "interval": "扫描间隔",
+    "customInterval": "自定义",
+    "customIntervalMinutes": "自定义间隔（分钟）",
+    "customIntervalRange": "请输入 {minimum, number} 到 {maximum, number} 之间的整数分钟。",
+    "baselineHint": "首次扫描只登记已有作品。后续扫描才会识别新增作品。",
+    "platform": "平台",
+    "douyin": "抖音",
+    "bilibili": "B 站",
+    "id": "收藏夹 ID",
+    "bilibiliOwner": "B 站 UID 或空间链接",
+    "idError": "请输入数字收藏夹 ID。",
+    "ownerError": "请输入 B 站 UID 或个人空间链接。",
+    "lookup": "查找收藏夹",
+    "byOwner": "用 UID 或空间链接查找",
+    "byId": "用收藏夹 ID 查找",
+    "access": "查找方式",
+    "publicLookup": "查找公开收藏夹",
+    "signedInLookup": "用登录身份（含私密收藏夹）",
+    "identity": "登录身份",
+    "chooseIdentity": "选择身份池中的登录身份",
+    "emptyIdentities": "身份池中没有该平台的登录身份。",
+    "pinnedIdentity": "后续扫描使用「{identity}」的登录态。",
+    "chooseAccountFolder": "选择收藏夹",
+    "privateFolder": "私密",
+    "emptyAccountFolders": "这个账号没有可读取的收藏夹。",
+    "chooseFolder": "选择公开收藏夹",
+    "emptyFolders": "这个空间没有可读取的公开收藏夹。",
+    "emptyWorks": "收藏夹里没有可读取的作品。",
+    "foundWorks": "共 {count} 条作品",
+    "newWorks": "上次扫描新增 {count} 条",
+    "newItem": "新增",
+    "duplicate": "已经订阅了这个收藏夹。",
+    "waiting": "等待首次扫描",
+    "folder": "收藏夹",
+    "scan": "扫描",
+    "scanIdentity": "扫描身份",
+    "scanAsGuest": "游客",
+    "scanAsLogin": "登录 · {name}",
+    "identityId": "身份 ID",
+    "scanFailed": "扫描失败",
+    "scanning": "扫描中",
+    "works": "作品数",
+    "state": "状态",
+    "enabled": "运行中",
+    "paused": "已暂停",
+    "actions": "操作",
+    "scanNow": "立即扫描",
+    "pause": "暂停",
+    "resume": "恢复",
+    "remove": "移除",
+    "subscribed": "已订阅的收藏夹",
+    "all": "全部平台",
+    "empty": "还没有订阅收藏夹",
+    "schedulingOff": "定时扫描已在设置中关闭，仍可立即扫描。"
+  },
   "watchlist": {
     "title": "关注列表",
     "description": "本实例按定时重复采集的目标。正是它让快照历史变成真正的时间序列，而不是「谁碰巧解析过什么」的散点。",
@@ -2673,64 +2758,29 @@
   },
   "about": {
     "contact": {
-      "title": "联系方式",
-      "body": "两个渠道，按建议尝试的先后排列。",
+      "title": "维护与反馈",
+      "maintainer": "二开维护者",
       "issuesLabel": "问题反馈",
-      "issuesAction": "GitHub Issues",
-      "issuesWhy": "公开、有记录，遇到过同样问题的人也能回答你。",
-      "emailLabel": "邮箱",
-      "emailWhy": "直达作者本人。适合不方便公开的内容。",
-      "authorLabel": "作者"
+      "issuesAction": "GitHub Issues"
     },
-    "copyright": "© 2022–{year} Evil0ctal 及贡献者",
-    "description": "这是什么、谁做的，以及你可以拿它做什么。",
-    "donate": {
-      "title": "赞赏作者",
-      "body": "上面的赞助商付的是项目的钱，这里是给维护它的人的。",
-      "tokens": "这些网络都支持常见的主流代币。TRC20 或 Solana 上的 USDT 最方便接收，手续费也最低。",
-      "network": "只能按地址所属的网络转账。转错链的资产任何人都无法找回。",
-      "evm": "以太坊和 BNB Smart Chain 共用同一个地址，这是正常的：两者都是 EVM 链，由同一把私钥控制。"
-    },
+    "copyright": "上游版权 © 2021–2026 Evil0ctal 及贡献者",
     "egg": {
       "hint": "每个项目都有一个。",
-      "found": "找到了。这些图是从 shields.io 拉的，所以刚才它们不在这儿 —— 这个控制台的其他每一个页面都不对外说话。",
-      "privacy": "清掉站点数据就能收回去。",
-      "shield": {
-        "stars": "GitHub 星标数",
-        "forks": "GitHub fork 数",
-        "commit": "最近一次提交",
-        "release": "最新发布版",
-        "pulls": "Docker Hub 拉取数",
-        "licence": "许可协议"
-      }
+      "found": "找到彩蛋了。"
     },
     "licence": {
-      "title": "许可协议：Apache 2.0",
-      "body": "你可以使用、修改和分发这个软件，包括商业用途，也包括放进闭源产品里。这项授权是不可撤销的。作为交换，它对你有三点要求：",
-      "notice": "分发任何副本时，保留版权声明和许可协议全文。",
-      "changes": "在你改动过的文件里，说明你改了什么。",
-      "warranty": "接受它不提供任何担保。出了问题由你自己承担。"
+      "title": "Apache 2.0 许可协议",
+      "body": "按 Apache 2.0 条款，可以使用、修改和分发软件。分发时须附许可全文、保留相关版权与署名声明，并在修改过的文件中注明有改动。软件按现状提供，不附带担保。"
     },
     "link": {
-      "repo": "GitHub 源码",
-      "issues": "反馈问题",
-      "license": "阅读许可协议"
-    },
-    "request": {
-      "title": "作者的一个请求",
-      "body": "这个项目是免费送出去的，它之所以能一直免费，是因为有赞助商而不是因为向用户收费。如果你靠它赚到了钱，请考虑也赞助一下，而不是只拿。",
-      "note": "这是一个请求，不是许可条款。Apache 2.0 允许商业用途，这里的任何文字都不会把这项权利收回去——你完全可以拒绝，并且照样继续使用。"
+      "source": "DTK 源码",
+      "upstream": "基于 Evil0ctal 及贡献者的 Douyin_TikTok_Download_API 开发",
+      "license": "阅读许可协议",
+      "notice": "查看版权与署名声明"
     },
     "responsibility": {
       "title": "你需要自己负责的部分",
       "body": "它从有自己服务条款的平台抓取数据，并且运行在你自己控制的机器上。请遵守平台条款和所在地法律，尊重你所收集内容背后的人，不要拿它去骚扰任何人，也不要拿它去二次分发不属于你的作品。这些没有别人能替你把关。"
-    },
-    "sponsor": {
-      "title": "赞助商",
-      "body": "他们付费出现在这里，让这个项目可以一直免费开源。",
-      "pitch": "社交媒体数据与 API 市场——抖音、TikTok、小红书、Instagram、YouTube 等。",
-      "become": "想赞助这个项目，请访问 github.com/sponsors/evil0ctal。",
-      "label": "赞助商"
     },
     "tagline": "自部署的抖音、TikTok 与 B 站数据接口，以及运行它的控制台。",
     "title": "关于"
@@ -2793,13 +2843,16 @@
       "list_comments": "分页列出某作品的一级评论。",
       "get_content_history": "读取某作品或作者已记录的指标历史。",
       "pool_status": "身份池与接口健康度，调用开始失败时看这个。",
-      "download_media": "把作品媒体保存到本机；transcribe_video 使用它返回的 download_id。",
-      "transcribe_video": "转写一个已下载的视频并返回完整文本。",
-      "get_task_result": "取回没能在限时内完成的那次调用的结果。"
+      "download_media": "保存视频或图集，返回长期 task_id。",
+      "transcribe_video": "转录已保存的视频。",
+      "get_task": "查询下载或转录状态，也可取回后台查询结果。",
+      "get_transcript": "读取转录正文和带时间戳的片段。",
+      "get_frames": "读取最多六张 JPEG，或按帧 ID 读取归档原图。",
+      "get_article": "读取已保存抖音文章的 Markdown 原文。"
     },
     "usage": {
       "title": "写提示词的人需要知道的",
-      "async": "每个工具都会自己等结果。如果一次调用还没跑完，它会返回一个 task id 而不是一直阻塞，再用 get_task_result 取回——代理不需要自己写轮询循环。",
+      "async": "把 task_id 交给 get_task 查看下载或转录状态。平台查询还在后台运行时，把 result_id 交给 get_task。",
       "scopes": "Key 受限于它创建时勾选的权限，即使拥有者是管理员也一样。只有 douyin:read 的 Key，通过 MCP 一样访问不了 TikTok。",
       "paging": "列表类工具是分页的。要下一页请用它返回的 cursor，而不是把 count 调大——服务端的说明里专门提醒了代理别这么干。",
       "rest": "同样这些能力的 REST 版本"
@@ -2811,14 +2864,6 @@
       "title": "演示模式。",
       "body": "当前是所有人共用的只读体验账号。你在这里做的任何操作都不会被保存，涉及凭据的页面也已隐藏。需要完整控制台请自行部署一套。",
       "deploy": "自行部署"
-    }
-  },
-  "updates": {
-    "notice": {
-      "title": "有新版本",
-      "body": "当前实例运行的是 {current}，最新发布版本是 {latest}。",
-      "how": "用安装脚本部署的，在安装目录里运行 ./dtkctl upgrade，它会拉镜像、跑迁移、重启，新版本号也由它自己记下。其他方式部署的，见自述文档的「更新到新版本」一节。数据、设置和身份池都不受影响。",
-      "releaseNotes": "更新说明"
     }
   }
 }

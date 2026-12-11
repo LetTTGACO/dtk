@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DTK · 收藏夹订阅原型</title>
+  <style>
+    :root { color-scheme: light; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #21252c; background: #f7f8fa; --accent: #185cca; --muted: #565f6d; --line: #dce1e8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1060px; padding: 40px 24px; margin: 0 auto; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 30px; letter-spacing: -.045em; }
+    h2, h3 { font-size: 17px; }
+    p + p { margin-top: 8px; }
+    .muted, small, dt { color: var(--muted); }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 28px; }
+    .intro { margin: 5px 0 21px; }
+    .card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: white; padding: 24px; }
+    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .bullets { padding-left: 22px; margin: 10px 0 16px; }
+    .bullets a { color: var(--accent); }
+    .field { display: block; margin: 15px 0; font-weight: 600; }
+    .field small { display: block; margin-top: 2px; font-weight: 400; }
+    input, button { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; font: inherit; background: #fff; color: inherit; }
+    input { display: block; width: 100%; margin-top: 5px; }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button:disabled { opacity: .55; border-color: var(--line); cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; background: #edf4ff; font-weight: 600; }
+    button.primary { color: white; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .buttons:last-child { margin-bottom: 0; }
+    .preview { margin-top: 10px; }
+    .preview h3 { margin: 10px 0 2px; }
+    .options { display: grid; gap: 8px; margin-top: 12px; }
+    .options button { text-align: left; }
+    .bottom { margin-top: 16px; }
+    .bottom ul { margin-bottom: 0; padding-left: 20px; }
+    @media (max-width: 660px) { main { padding: 24px 16px; } .layout { grid-template-columns: 1fr; } .card { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>关注列表</h1><small>DTK 交互原型 · 使用实测样例演示</small></header>
+    <h2>订阅收藏夹</h2>
+    <p class="intro muted">试试只用账号和夹名找到收藏夹，先核对作品，再确认订阅。</p>
+    <div class="layout">
+      <section class="card" aria-labelledby="search-heading">
+        <h3 id="search-heading">查找收藏夹</h3>
+        <div class="buttons" aria-label="平台">
+          <button type="button" data-platform="douyin" aria-pressed="true">抖音</button>
+          <button type="button" data-platform="bilibili" aria-pressed="false">B 站</button>
+        </div>
+        <form id="lookup">
+          <label class="field"><span id="account-label">抖音号</span><input id="account" required spellcheck="false" autocomplete="off" value="demo-studo"><small id="account-hint">用 DTK 里已登录的同一账号查找收藏夹。</small></label>
+          <label class="field"><span id="name-label">收藏夹名称</span><input id="name" required value="我的演示收藏"><small id="name-hint">请输入完整夹名。</small></label>
+          <div class="buttons"><button class="primary" type="submit">查找收藏夹</button></div>
+        </form>
+      </section>
+      <section class="card" aria-labelledby="preview-heading">
+        <h3 id="preview-heading">核对订阅对象</h3>
+        <div id="preview" class="preview" aria-live="polite"></div>
+      </section>
+    </div>
+    <section class="card bottom" aria-labelledby="subscriptions-heading">
+      <h3 id="subscriptions-heading">收藏夹订阅</h3>
+      <div id="subscriptions" aria-live="polite"></div>
+    </section>
+  </main>
+  <script>
+    const examples = {
+      douyin: {
+        account: 'demo-studio', title: '我的演示收藏', id: '00010001', counted: 3,
+        source: '已登录账号定位 · 公开夹可用游客身份读取',
+        videos: [
+          ['给窗边植物做浇水记录', 'https://example.invalid/douyin/video-01'],
+          ['用三种颜色设计活动海报', 'https://example.invalid/douyin/video-02'],
+          ['整理一周的手帐素材', 'https://example.invalid/douyin/video-03'],
+        ],
+      },
+      bilibili: {
+        account: '00020002', title: '示例收藏夹', id: '00020001', counted: 12,
+        source: '公开收藏夹 · 平台显示 14 项',
+        videos: [
+          ['用纸板搭一座小桥', 'https://example.invalid/bilibili/video-01'],
+          ['从零开始画一个路标', 'https://example.invalid/bilibili/video-02'],
+        ],
+      },
+    };
+    const platforms = { douyin: '抖音', bilibili: 'B 站' };
+
+    function lookup(platform, account, title) {
+      const folder = examples[platform];
+      const enteredAccount = account.trim();
+      const enteredTitle = title.trim();
+      if (platform === 'douyin') {
+        if (enteredAccount.toLowerCase() === 'demo-studo') return { status: 'check-account' };
+        if (enteredAccount.toLowerCase() !== folder.account.toLowerCase()) return { status: 'no-session' };
+        if (!enteredTitle) return { status: 'need-name' };
+      } else {
+        const uid = enteredAccount.match(/^https:\/\/space\.bilibili\.com\/(\d+)(?:[/?#]|$)/)?.[1] ?? enteredAccount;
+        if (uid !== folder.account) return { status: 'no-example' };
+        if (!enteredTitle) return { status: 'choose', folder };
+      }
+      return enteredTitle === folder.title ? { status: 'ready', folder, page: 1 } : { status: 'no-match' };
+    }
+
+    const preview = document.getElementById('preview');
+    const subscriptions = document.getElementById('subscriptions');
+    const accountInput = document.getElementById('account');
+    const nameInput = document.getElementById('name');
+    const form = document.getElementById('lookup');
+    const tabs = document.querySelectorAll('[data-platform]');
+    const rows = new Map();
+    let platform = 'douyin';
+    let result = { status: 'idle' };
+
+    function element(tag, content, className = '') {
+      const node = document.createElement(tag);
+      node.textContent = content;
+      node.className = className;
+      return node;
+    }
+    function action(label, handler, className = '') {
+      const node = element('button', label, className);
+      node.type = 'button';
+      node.addEventListener('click', handler);
+      return node;
+    }
+    function render() {
+      preview.replaceChildren();
+      const messages = {
+        idle: '查找结果和作品预览会显示在这里。',
+        'check-account': '未匹配到抖音号 demo-studo。DTK 里有已登录的账号 demo-studio，请先确认。',
+        'no-session': '未匹配到演示中的已登录账号。查询抖音目录需要夹主身份，如果已有公开夹 ID，可以用它做单独验证。',
+        'need-name': '请填写完整夹名。',
+        'no-example': '这个 UID 没有可用的演示数据。可试用公开样例 00020002。',
+        'no-match': '未找到同名收藏夹。请核对完整名称。',
+        added: '已在原型中添加。首次完整扫描登记已有作品，后续首次发现的作品才会触发。',
+      };
+      if (messages[result.status]) preview.append(element('p', messages[result.status]));
+      if (result.status === 'check-account') {
+        const buttons = element('div', '', 'buttons');
+        buttons.append(action('用 demo-studio 查找', () => {
+          accountInput.value = examples.douyin.account;
+          form.requestSubmit();
+        }));
+        preview.append(buttons);
+      }
+      if (result.status === 'choose') {
+        preview.append(element('p', '选择要订阅的公开收藏夹。'));
+        const options = element('div', '', 'options');
+        options.append(action(`${result.folder.title} · 平台显示 14 项`, () => {
+          nameInput.value = result.folder.title;
+          form.requestSubmit();
+        }));
+        preview.append(options);
+      }
+      if (result.status === 'ready') {
+        const folder = result.folder;
+        const key = `${platform}:${folder.account}:${folder.id}`;
+        const pageSize = 2;
+        const pageCount = Math.ceil(folder.videos.length / pageSize);
+        const offset = (result.page - 1) * pageSize;
+        const videos = folder.videos.slice(offset, offset + pageSize);
+        const pageInfo = element('p', pageCount > 1
+          ? `第 ${result.page} / ${pageCount} 页 · 本页 ${videos.length} 条`
+          : `作品预览 · 前 ${videos.length} 条`, 'muted');
+        pageInfo.id = 'preview-page';
+        pageInfo.tabIndex = -1;
+        preview.append(
+          element('h3', folder.title),
+          element('p', `${platforms[platform]} · ${folder.account}`, 'muted'),
+          element('p', `${folder.source} · 实测读到 ${folder.counted} 条作品`, 'muted'),
+          pageInfo,
+        );
+        const list = element('ul', '', 'bullets');
+        for (const [title, url] of videos) {
+          const link = element('a', title);
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          const item = element('li', '');
+          item.append(link);
+          list.append(item);
+        }
+        preview.append(list);
+        if (pageCount > 1) {
+          const showPage = page => {
+            result = { ...result, page };
+            render();
+            document.getElementById('preview-page').focus();
+          };
+          const navigation = element('nav', '', 'buttons');
+          navigation.setAttribute('aria-label', '作品预览分页');
+          const previous = action('上一页', () => showPage(result.page - 1));
+          const next = action('下一页', () => showPage(result.page + 1));
+          previous.disabled = result.page === 1;
+          next.disabled = result.page === pageCount;
+          navigation.append(previous, next);
+          preview.append(navigation);
+        }
+        if (rows.has(key)) {
+          preview.append(element('p', '已添加到订阅列表。'));
+        } else {
+          preview.append(action('确认订阅', () => {
+            rows.set(key, { platform, folder });
+            result = { status: 'added' };
+            render();
+          }, 'primary'));
+        }
+      }
+      subscriptions.replaceChildren();
+      if (!rows.size) {
+        subscriptions.append(element('p', '暂无收藏夹订阅。', 'muted'));
+      } else {
+        const list = element('ul', '');
+        for (const row of rows.values()) {
+          list.append(element('li', `${row.folder.title} · ${platforms[row.platform]} ${row.folder.account} · 等待首次扫描（模拟）`));
+        }
+        subscriptions.append(list);
+      }
+    }
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => {
+        if (platform === tab.dataset.platform) return;
+        platform = tab.dataset.platform;
+        const douyin = platform === 'douyin';
+        for (const item of tabs) item.setAttribute('aria-pressed', String(item === tab));
+        document.getElementById('account-label').textContent = douyin ? '抖音号' : 'UID 或个人空间链接';
+        document.getElementById('account-hint').textContent = douyin ? '用 DTK 里已登录的同一账号查找收藏夹。' : 'UID 是 B 站账号的数字编号。';
+        document.getElementById('name-label').textContent = douyin ? '收藏夹名称' : '收藏夹名称（选填）';
+        document.getElementById('name-hint').textContent = douyin ? '请输入完整夹名。' : '留空时，从公开收藏夹列表选择。';
+        accountInput.value = douyin ? 'demo-studo' : examples.bilibili.account;
+        nameInput.value = douyin ? examples.douyin.title : '';
+        nameInput.required = douyin;
+        result = { status: 'idle' };
+        render();
+      });
+    }
+    form.addEventListener('input', () => {
+      if (result.status === 'idle') return;
+      result = { status: 'idle' };
+      render();
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      result = lookup(platform, accountInput.value, nameInput.value);
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

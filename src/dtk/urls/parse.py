@@ -364,6 +364,14 @@ def first_url(text: str) -> str | None:
     return urls[0] if urls else None
 
 
+def bilibili_part(url: str) -> int | None:
+    """Read the part selected by a Bilibili link or share text."""
+    candidate = first_url(url) or url
+    value = next((value for key, value in parse_qsl(urlsplit(candidate).query) if key == "p"), "")
+    value = value.strip()
+    return int(value) if value.isascii() and value.isdecimal() else None
+
+
 # --------------------------------------------------------------------------
 # Recognition and normalization
 # --------------------------------------------------------------------------
@@ -474,6 +482,10 @@ def identify(url: str, *, extra_hosts: frozenset[str] = frozenset()) -> UrlKind:
             and resource_id.isdigit()
         ):
             resource_id, canonical = _bilibili_bvid(resource_id, canonical)
+        if target.platform is Platform.BILIBILI and route.resource is ResourceKind.VIDEO:
+            part = bilibili_part(original)
+            if part is not None:
+                canonical += f"?p={part}"
         return UrlKind(
             original=original,
             platform=target.platform,
@@ -545,6 +557,7 @@ def require_supported(url: str, *, extra_hosts: frozenset[str] = frozenset()) ->
 __all__ = [
     "ResourceKind",
     "UrlKind",
+    "bilibili_part",
     "extract_urls",
     "first_url",
     "identify",

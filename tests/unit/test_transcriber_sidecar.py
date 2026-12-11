@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -17,35 +19,22 @@ from fastapi.testclient import TestClient
 
 
 class FakeBackend:
-    def __init__(self) -> None:
-        self.normalize: bool | None = None
-        self.failure_policy: str | None = None
-
     def transcribe(
         self,
         path: Path,
-        normalize: bool,
-        failure_policy: str,
         progress=None,
         stage=None,
         segment=None,
     ):
-        self.normalize = normalize
-        self.failure_policy = failure_policy
         if stage is not None:
             stage("asr")
         if progress is not None:
             progress(0.5, 1.234)
         if segment is not None:
-            segment("text from ")
-            segment(path.name)
+            segment(f"text from {path.name}")
         return {
             "text": f"text from {path.name}",
             "duration_ms": 1234,
-            "normalization_requested": normalize,
-            "normalization_applied": normalize,
-            "normalizer": sidecar.NORMALIZER_NAME if normalize else None,
-            "normalization_error": None,
         }
 
 
@@ -56,7 +45,6 @@ def test_runtime_dependencies_pin_portable_onnx_pipeline():
     assert "funasr-onnx==0.4.3" in requirements
     assert "imageio-ffmpeg==0.6.0" in requirements
     assert "onnxruntime==1.23.2" in requirements
-    assert "wetext==0.1.8" in requirements
 
 
 def test_runtime_image_uses_the_bundled_ffmpeg_wheel():
@@ -110,6 +98,8 @@ def test_decode_invokes_the_resolved_ffmpeg_binary(monkeypatch, tmp_path):
         str(media),
         "-map",
         "0:a:0",
+        "-af",
+        "aresample=async=1:first_pts=0",
         "-ac",
         "1",
         "-ar",
@@ -126,6 +116,26 @@ def test_decode_invokes_the_resolved_ffmpeg_binary(monkeypatch, tmp_path):
     assert audio == decoded
 
 
+@pytest.mark.parametrize("stream", ["0:a:0", ""])
+def test_video_without_an_audio_stream_completes_with_empty_text(monkeypatch, stream):
+    backend = sidecar.FunASRBackend.__new__(sidecar.FunASRBackend)
+    backend._ffmpeg_exe = "ffmpeg"
+    monkeypatch.setitem(
+        sys.modules, "numpy", SimpleNamespace(float32="float32", empty=lambda *_a, **_k: [])
+    )
+    monkeypatch.setattr(
+        sidecar.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 1, b"", f"Stream map '{stream}' matches no streams.".encode()
+        ),
+    )
+
+    result = backend.transcribe(Path("silent.mp4"))
+    assert result["text"] == ""
+    assert result["segments"] == []
+
+
 def _done(client: TestClient, job_id: str) -> dict[str, object]:
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
@@ -136,16 +146,42 @@ def _done(client: TestClient, job_id: str) -> dict[str, object]:
     raise AssertionError("fake transcription did not settle")
 
 
-def test_normalization_defaults_to_enabled_with_fallback():
-    base = {"id": "a" * 32, "path": "post/video.mp4"}
-    request = sidecar.JobRequest(**base)
-    assert request.normalize is True
-    assert request.normalization_failure_policy == "fallback"
+def test_fingerprinted_job_decodes_the_verified_file_even_when_the_path_changes(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(sidecar, "MEDIA_ROOT", tmp_path)
+    path = tmp_path / "video.mp4"
+    original = b"original media"
+    replacement = b"switched media"
+    path.write_bytes(original)
+
+    class ReplacingBackend:
+        def transcribe(self, descriptor, *_callbacks):
+            pending = tmp_path / "replacement.mp4"
+            pending.write_bytes(replacement)
+            pending.replace(path)
+            return {"text": os.read(descriptor, 1024).decode()}
+
+    fingerprint = {"sha256": hashlib.sha256(original).hexdigest(), "size": len(original)}
+    with TestClient(sidecar.create_app(backend=ReplacingBackend())) as client:
+        for identifier in ("a" * 32, "b" * 32):
+            response = client.post(
+                "/jobs", json={"id": identifier, "path": path.name, "source": fingerprint}
+            )
+            assert response.status_code == 202
+            settled = _done(client, identifier)
+            if identifier.startswith("a"):
+                assert settled["state"] == "done"
+                assert settled["text"] == original.decode()
+                assert path.read_bytes() == replacement
+            else:
+                assert settled["state"] == "failed"
+                assert "no longer matches" in settled["error"]
 
 
 def test_health_reports_degraded_when_the_models_are_unavailable(monkeypatch):
     def missing_models():
-        raise RuntimeError("offline asr model is missing model_quant.onnx")
+        raise RuntimeError("offline sensevoice model is missing model_quant.onnx")
 
     monkeypatch.setattr(sidecar, "_validate_models", missing_models)
     app = sidecar.create_app()
@@ -158,85 +194,68 @@ def test_health_reports_degraded_when_the_models_are_unavailable(monkeypatch):
     assert "missing model_quant.onnx" in response.json()["detail"]
 
 
-def test_invalid_normalization_failure_policy_is_rejected():
-    with pytest.raises(ValueError):
-        sidecar.JobRequest(
-            id="a" * 32,
-            path="post/video.mp4",
-            normalization_failure_policy="ignore",
-        )
-
-
 def test_unsupported_model_is_rejected():
     with pytest.raises(ValueError):
         sidecar.JobRequest(id="a" * 32, path="post/video.mp4", model="unsupported-model")
 
 
-def test_fun_asr_pipeline_normalizes_after_punctuation():
+def test_multilingual_job_returns_clean_segment_text(tmp_path, monkeypatch):
+    media = tmp_path / "video.mp4"
+    media.touch()
+    monkeypatch.setattr(sidecar, "MEDIA_ROOT", tmp_path)
     backend = sidecar.FunASRBackend.__new__(sidecar.FunASRBackend)
-    backend._decode = lambda _path: [0.0] * 16000
-    backend._vad = lambda _audio: [[[0, 1000]]]
-    backend._asr = lambda _audio: ["\u9a8c\u8bc1\u7801\u4e94\u516d\u4e03\u516b"]
-    backend._punc = lambda text: [f"{text}\u3002"]
-    backend._normalizer = SimpleNamespace(
-        normalize=lambda text: text.replace("\u4e94\u516d\u4e03\u516b", "5678")
+    backend._decode = lambda _path: [0.0] * 32000
+    backend._vad = lambda _audio: [[[0, 1000], [1000, 2000]]]
+    outputs = iter(
+        [
+            "<|zh|><|withitn|>\u4f1a\u8bae\u57283\u70b9\u3002",
+            "<|ja|><|NEUTRAL|>\u660e\u65e5\u307e\u305f\u4f1a\u3044\u307e\u3057\u3087\u3046\u3002",
+        ]
     )
 
-    result = backend.transcribe(Path("video.mp4"), True, "fallback")
+    def recognize(_audio, *, language, textnorm):
+        assert (language, textnorm) == ("auto", "withitn")
+        return [next(outputs)]
 
-    assert result["text"] == "\u9a8c\u8bc1\u78015678\u3002"
-    assert result["normalization_applied"] is True
+    backend._asr = recognize
+    with TestClient(sidecar.create_app(backend)) as client:
+        task_id = "c" * 32
+        response = client.post("/jobs", json={"id": task_id, "path": media.name})
+        assert response.status_code == 202
+        result = _done(client, task_id)
+
+    assert result["state"] == "done"
+    assert result["model"] == "sensevoice-small-onnx-int8"
+    assert (
+        result["text"]
+        == "\u4f1a\u8bae\u57283\u70b9\u3002\n\u660e\u65e5\u307e\u305f\u4f1a\u3044\u307e\u3057\u3087\u3046\u3002"
+    )
+    assert result["duration_ms"] == 2000
 
 
-@pytest.mark.parametrize(
-    ("policy", "state", "text"),
-    [
-        ("fallback", "done", "\u9a8c\u8bc1\u7801\u4e94\u516d\u4e03\u516b\u3002"),
-        ("fail", "failed", None),
-    ],
-)
-def test_normalization_failure_policy_controls_job_result(
-    tmp_path, monkeypatch, policy, state, text
-):
-    class PolicyBackend(FakeBackend):
-        def transcribe(
-            self,
-            path: Path,
-            normalize: bool,
-            failure_policy: str,
-            progress=None,
-            stage=None,
-            segment=None,
-        ):
-            if failure_policy == "fail":
-                raise sidecar.NormalizationFailed("NORMALIZATION_FAILED")
-            return {
-                "text": "\u9a8c\u8bc1\u7801\u4e94\u516d\u4e03\u516b\u3002",
-                "duration_ms": 1000,
-                "normalization_requested": True,
-                "normalization_applied": False,
-                "normalizer": sidecar.NORMALIZER_NAME,
-                "normalization_error": "NORMALIZATION_FAILED",
-            }
-
-    media = tmp_path / "post"
-    media.mkdir()
-    (media / "video.mp4").write_bytes(b"video")
+def test_job_reports_media_times_across_vad_windows_and_recognition_slices(tmp_path, monkeypatch):
+    media = tmp_path / "video.mp4"
+    media.touch()
     monkeypatch.setattr(sidecar, "MEDIA_ROOT", tmp_path)
-    app = sidecar.create_app(PolicyBackend())
-    with TestClient(app) as client:
-        response = client.post(
-            "/jobs",
-            json={
-                "id": ("c" if policy == "fallback" else "d") * 32,
-                "path": "post/video.mp4",
-                "normalization_failure_policy": policy,
-            },
-        )
-        result = _done(client, response.json()["id"])
-    assert result["state"] == state
-    assert result["text"] == text
-    assert result["normalization_error"] == "NORMALIZATION_FAILED"
+    backend = sidecar.FunASRBackend.__new__(sidecar.FunASRBackend)
+    backend._decode = lambda _path: range(335 * 16_000)
+    windows = iter([[[200, 1200]], [[2000, 33_400], [34_000, 35_000]]])
+    backend._vad = lambda _audio: next(windows)
+    recognition = iter(["first", "<|zh|>second", "third", "<|nospeech|>"])
+    backend._asr = lambda _audio, **_kwargs: [next(recognition)]
+
+    with TestClient(sidecar.create_app(backend)) as client:
+        task_id = "d" * 32
+        response = client.post("/jobs", json={"id": task_id, "path": media.name})
+        assert response.status_code == 202
+        result = _done(client, task_id)
+
+    assert result["text"] == "first\nsecond\nthird"
+    assert result["segments"] == [
+        {"start_ms": 200, "end_ms": 1200, "text": "first"},
+        {"start_ms": 302_000, "end_ms": 332_000, "text": "second"},
+        {"start_ms": 332_000, "end_ms": 333_400, "text": "third"},
+    ]
 
 
 def test_submit_is_idempotent_and_returns_whole_text(tmp_path, monkeypatch, caplog):
@@ -251,7 +270,6 @@ def test_submit_is_idempotent_and_returns_whole_text(tmp_path, monkeypatch, capl
         "id": job_id,
         "download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b",
         "path": "douyin/author/post/video-transcription.mp4",
-        "normalize": True,
         "model": sidecar.MODEL_NAME,
     }
     with (
@@ -263,11 +281,8 @@ def test_submit_is_idempotent_and_returns_whole_text(tmp_path, monkeypatch, capl
         result = _done(client, job_id)
     assert result["text"] == "text from video-transcription.mp4"
     assert result["duration_ms"] == 1234
-    assert result["normalization_applied"] is True
     assert result["partial_text"] == ""
-    assert backend.normalize is True
-    assert backend.failure_policy == "fallback"
-    assert "segments" not in result
+    assert result["segments"] == []
     assert "transcriber.job.queued" in caplog.text
     assert "transcriber.job.done" in caplog.text
     assert job_id in caplog.text
@@ -281,8 +296,6 @@ def test_running_job_logs_elapsed_and_media_progress(tmp_path, monkeypatch, capl
         def transcribe(
             self,
             path: Path,
-            normalize: bool,
-            failure_policy: str,
             progress=None,
             stage=None,
             segment=None,
@@ -290,7 +303,7 @@ def test_running_job_logs_elapsed_and_media_progress(tmp_path, monkeypatch, capl
             if progress is not None:
                 progress(0.5, 1.0)
             time.sleep(0.08)
-            return super().transcribe(path, normalize, failure_policy, progress, stage, segment)
+            return super().transcribe(path, progress, stage, segment)
 
     media = tmp_path / "post"
     media.mkdir()
@@ -334,8 +347,6 @@ def test_running_job_exposes_provisional_text_without_logging_it(tmp_path, monke
         def transcribe(
             self,
             path: Path,
-            normalize: bool,
-            failure_policy: str,
             progress=None,
             stage=None,
             segment=None,
@@ -350,10 +361,6 @@ def test_running_job_exposes_provisional_text_without_logging_it(tmp_path, monke
             return {
                 "text": "Final words.",
                 "duration_ms": 1000,
-                "normalization_requested": normalize,
-                "normalization_applied": normalize,
-                "normalizer": sidecar.NORMALIZER_NAME if normalize else None,
-                "normalization_error": None,
             }
 
     media = tmp_path / "post"
@@ -484,15 +491,13 @@ def test_cancelling_a_running_job_stops_the_backend_at_its_next_segment(tmp_path
     processed: list[int] = []
 
     class LongBackend(FakeBackend):
-        def transcribe(
-            self, path, normalize, failure_policy, progress=None, stage=None, segment=None
-        ):
+        def transcribe(self, path, progress=None, stage=None, segment=None):
             started.set()
             release.wait(2)
             for index in range(100):
                 progress(index / 100, 1.0)
                 processed.append(index)
-            return super().transcribe(path, normalize, failure_policy)
+            return super().transcribe(path, progress, stage, segment)
 
     _media(tmp_path, monkeypatch)
     job_id = "c" * 32

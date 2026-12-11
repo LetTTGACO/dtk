@@ -649,7 +649,7 @@ export default function Library() {
       if (row.kind !== 'video' || !row.stored?.video) return 'skipped'
       await apiPost(
         paths.transcriptions.create,
-        { download_id: row.stored.download_id, normalize: true, refresh: false },
+        { download_id: row.stored.download_id, refresh: false },
         { awaitTask: false },
       )
       return 'done'

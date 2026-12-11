@@ -398,6 +398,7 @@ async def resolve_request_identity(
     value: str | None,
     *,
     platform: Platform | None = None,
+    require_login: bool = False,
 ) -> str | None:
     """Vet a caller-supplied identity, so a bad pin is a 400 and not a dead task.
 
@@ -441,6 +442,8 @@ async def resolve_request_identity(
                 "endpoint_platform": platform.value,
             },
         )
+    if require_login and not row.authenticated:
+        raise InvalidParam("select a logged-in identity", details={"field": "identity"})
     return str(identity_id)
 
 

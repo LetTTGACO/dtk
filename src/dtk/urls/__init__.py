@@ -16,6 +16,7 @@ from dtk.urls.expand import MAX_REDIRECTS, RedirectFetcher, expand, resolve
 from dtk.urls.ids import ContentId, read_content_id, require_content_id
 from dtk.urls.parse import (
     UrlKind,
+    bilibili_part,
     extract_urls,
     first_url,
     identify,
@@ -33,6 +34,7 @@ __all__ = [
     "RedirectFetcher",
     "ResourceKind",
     "UrlKind",
+    "bilibili_part",
     "expand",
     "extract_urls",
     "first_url",

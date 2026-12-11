@@ -10,10 +10,10 @@ import {
   ErrorState,
   Konami,
   LanguageSwitcher,
+  Logo,
   PageHeader,
   DemoNotice,
   Sidebar,
-  UpdateNotice,
   Skeleton,
   ThemeToggle,
   ToastProvider,
@@ -41,7 +41,7 @@ const Tools = lazy(() => import('@/pages/Tools'))
 const Library = lazy(() => import('@/pages/Library'))
 const Downloads = lazy(() => import('@/pages/Downloads'))
 const Transcriptions = lazy(() => import('@/pages/Transcriptions'))
-const Watchlist = lazy(() => import('@/pages/Watchlist'))
+const Subscriptions = lazy(() => import('@/pages/Subscriptions'))
 const Playground = lazy(() => import('@/pages/Playground'))
 const Logs = lazy(() => import('@/pages/Logs'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -104,7 +104,7 @@ function ConsoleRoutes() {
         <Route path="/library" component={Library} />
         <Route path="/downloads" component={Downloads} />
         <Route path="/transcriptions" component={Transcriptions} />
-        <Route path="/watchlist" component={Watchlist} />
+        <Route path="/watchlist" component={Subscriptions} />
         <Route path="/logs" component={Logs} />
         <Route path="/settings" component={Settings} />
         <Route path="/notifications" component={Notifications} />
@@ -184,7 +184,6 @@ function Shell() {
               needs to be told once, on arrival, not to have a strip of the
               viewport taken from them on every page for the rest of the visit. */}
           <DemoNotice />
-          <UpdateNotice />
           <ErrorBoundary>
             <ConsoleRoutes />
           </ErrorBoundary>
@@ -235,7 +234,10 @@ function Gate() {
       <div className={styles.centered}>
         <div className={cn(styles.centeredPanel, 'u-stack')}>
           <div className="u-row-between">
-            <span className="u-mono u-secondary">{t('app.name')}</span>
+            <span className="u-row u-mono u-secondary">
+              <Logo size={22} />
+              {t('app.name')}
+            </span>
             <span className="u-row">
               <LanguageSwitcher />
               <ThemeToggle />

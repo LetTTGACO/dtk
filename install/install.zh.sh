@@ -59,27 +59,23 @@ readonly DOCS_URL="https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/
 # 的方式失败。
 readonly COMPOSE_MIN="2.24"
 
-# transcriber 加载的三个 FunASR 模型，钉在 documents/zh/18-funasr-models.md
+# transcriber 加载的两个 FunASR 模型，钉在 documents/zh/18-funasr-models.md
 # 验证过的 commit 上，外加 sidecar 会读的每个文件的 SHA-256。commit 不会像
 # `master` 那样在下载过程中变掉；有了哈希，截断或被替换的文件在这里就报错，
 # 而不是变成一个永远起不来的 sidecar。
 readonly MODEL_HOST="https://www.modelscope.cn/models/iic"
 readonly MODEL_REPOS=(
-  "asr|speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-onnx|7162433de474912574f9d03122263776db5b046a"
+  "sensevoice|SenseVoiceSmall-onnx|4e95991ddb34c70e9b94f026d62ac82a9d941ae1"
   "vad|speech_fsmn_vad_zh-cn-16k-common-onnx|a158155ef9e81f405c052f40b6d1ad43b87e6215"
-  "punc|punc_ct-transformer_zh-cn-common-vocab272727-onnx|8f239ff78c6267c4d859233e7eb3bbdb68c61824"
 )
 readonly MODEL_FILES=(
-  "asr/model_quant.onnx|c3a06538f867c8e3d9bb9c9e1b44b126a50d732862f6c428b1b5896ee9be65c5"
-  "asr/config.yaml|bfd424b9f61846aac63591e96fe24d66b35f4643bddcb4b9bb759db8f987ab79"
-  "asr/am.mvn|29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5"
-  "asr/tokens.json|2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127"
+  "sensevoice/model_quant.onnx|21dc965f689a78d1604717bf561e40d5a236087c85a95584567835750549e822"
+  "sensevoice/config.yaml|f71e239ba36705564b5bf2d2ffd07eece07b8e3f2bbf6d2c99d8df856339ac19"
+  "sensevoice/am.mvn|29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5"
+  "sensevoice/chn_jpn_yue_eng_ko_spectok.bpe.model|aa87f86064c3730d799ddf7af3c04659151102cba548bce325cf06ba4da4e6a8"
   "vad/model_quant.onnx|5289eb2aa3c9af2d7a4284bcfa7c3ceb81d360814ed4203239b6c5d0569da8a1"
   "vad/config.yaml|2ef334f2d7776edd86ed696296774f87550206c256bfabc597872ad861831589"
   "vad/am.mvn|6820fef9687708c4fc3fab2530179c8fcea6262daa25514380056cd8f6eb1754"
-  "punc/model_quant.onnx|e6cd8399bf7d0e75f8d9af4a107310e1968ecab1d50135e765b8f0265b27a83d"
-  "punc/config.yaml|a56ec10925b06fa976ad51af373396be2b13e1eb8dc62a5426b5adebaba7071d"
-  "punc/tokens.json|c960ab87bccea4aa15cf49a59f71973c2c330b46668048cd8da253749ec71ee3"
 )
 readonly TRANSCRIBER_IMAGE="evil0ctal/douyin_tiktok_download_api-transcriber"
 
@@ -728,7 +724,7 @@ set_ctl_profile() {
 
 # ------------------------------------------------------------------ 转写 --
 #
-# transcriber 是唯一一个数据不在镜像里的可选组件：三个模型，约 500 MB，容器以
+# transcriber 是唯一一个数据不在镜像里的可选组件：两个模型，约 242 MB，容器以
 # 只读方式挂载、从不自己下载。下面这些就是把它们弄到这台机器上，并证明字节是对的。
 
 sha256_of() {
@@ -763,14 +759,18 @@ models_present() {
 # 会让 transcriber 一直不健康，原因只写在那个容器自己的日志里。
 models_readable() {
   [ -z "$(find "$1" -maxdepth 0 ! -perm -005 2>/dev/null)" ] \
-    && [ -z "$(find "$1/asr" "$1/vad" "$1/punc" \( -type d ! -perm -005 \) -o \( -type f ! -perm -004 \) 2>/dev/null | head -1)" ]
+    && [ -z "$(find "$1/sensevoice" "$1/vad" \( -type d ! -perm -005 \) -o \( -type f ! -perm -004 \) 2>/dev/null | head -1)" ]
 }
 
 model_repo_for() {
   local entry
+  if [ "$1" = "sensevoice/chn_jpn_yue_eng_ko_spectok.bpe.model" ]; then
+    printf '%s' "SenseVoiceSmall|70514a3da51f1160f51d18449dab6128bbd4928b"
+    return 0
+  fi
   for entry in "${MODEL_REPOS[@]}"; do
     case "$entry" in
-      "$1|"*) printf '%s' "${entry#*|}"; return 0 ;;
+      "${1%%/*}|"*) printf '%s' "${entry#*|}"; return 0 ;;
     esac
   done
   return 1
@@ -788,9 +788,9 @@ download_models() {
   if [ -t 2 ]; then progress="--progress-bar"; fi
 
   step "下载转写模型"
-  info "约 500 MB，来自 ModelScope，用的是文档验证过的那几个 commit。"
+  info "约 242 MB，来自 ModelScope，用的是文档验证过的那几个 commit。"
   info "每个文件都先对过 SHA-256 才会保留。"
-  mkdir -p "$root/asr" "$root/vad" "$root/punc" || { warn "无法创建 ${root}。"; return 1; }
+  mkdir -p "$root/sensevoice" "$root/vad" || { warn "无法创建 ${root}。"; return 1; }
 
   for entry in "${MODEL_FILES[@]}"; do
     path="${entry%%|*}"
@@ -799,7 +799,7 @@ download_models() {
       ok "${path}（已存在）"
       continue
     fi
-    origin="$(model_repo_for "${path%%/*}")"
+    origin="$(model_repo_for "$path")"
     repo="${origin%%|*}"
     commit="${origin##*|}"
     tmp="$root/$path.part"
@@ -821,14 +821,14 @@ download_models() {
     mv -f "$tmp" "$root/$path"
   done
   open_models "$root" || { warn "无法让容器读到 ${root}。"; return 1; }
-  ok "十个文件都已校验，位于 ${root}"
+  ok "七个文件都已校验，位于 ${root}"
 }
 
-# 让容器的 UID 10001 能读：目录本身，以及这个脚本往里放东西的那三个 —— 绝不对
+# 让容器的 UID 10001 能读：目录本身，以及这个脚本往里放东西的那两个 —— 绝不对
 # 用户给的那个目录用 -R。「模型目录？」曾经收到过 ~，`chmod -R a+rX ~` 让整个家目录
 # 连同 .ssh 都变成了所有人可读。
 open_models() {
-  chmod a+rx "$1" && chmod -R a+rX "$1/asr" "$1/vad" "$1/punc"
+  chmod a+rx "$1" && chmod -R a+rX "$1/sensevoice" "$1/vad"
 }
 
 # 只接受完整的 commit。tag 或分支会在钉住之后自己移动；不是十六进制的东西会变成
@@ -908,9 +908,9 @@ valid_model_path() {
     warn "${dir} 已存在但不是目录。"
     return 1
   fi
-  # 模型放在它下面的 asr/、vad/ 和 punc/ 里，这个脚本只碰它的这一部分。一个装满别的
+  # 模型放在它下面的 sensevoice/ 和 vad/ 里，这个脚本只碰它的这一部分。一个装满别的
   # 东西的目录是某个人的目录 —— 家目录、/srv —— 而不是专门放模型的。
-  if [ -d "$dir" ] && [ ! -d "$dir/asr" ] && [ ! -d "$dir/vad" ] && [ ! -d "$dir/punc" ] \
+  if [ -d "$dir" ] && [ ! -d "$dir/sensevoice" ] && [ ! -d "$dir/vad" ] \
       && [ -n "$(ls -A "$dir" 2>/dev/null || true)" ]; then
     warn "${dir} 里已经有别的文件。请用一个新的或空的目录，比如 ${dir}/funasr-onnx。"
     return 1
@@ -929,7 +929,7 @@ choose_model_path() {
     ok "在 ${MODEL_PATH} 找到了模型。"
     if ! models_readable "$MODEL_PATH"; then
       warn "其中有些对其他用户不可读，而容器是以 UID 10001 读它们的。"
-      if ask_yes_no "把它们设为可读吗（对它本身和其中的 asr、vad、punc 加 a+rX，不会变成可写）？" "y"; then
+      if ask_yes_no "把它们设为可读吗（对它本身和其中的 sensevoice 和 vad 加 a+rX，不会变成可写）？" "y"; then
         open_models "$MODEL_PATH" || { warn "chmod 失败。转写保持关闭。"; WANT_TRANSCRIBER=0; }
       else
         WANT_TRANSCRIBER=0
@@ -940,7 +940,7 @@ choose_model_path() {
   fi
 
   dim "那里还没有一套完整的模型。"
-  if ask_yes_no "现在下载吗（约 500 MB，每个文件都对 SHA-256）？" "y"; then
+  if ask_yes_no "现在下载吗（约 242 MB，每个文件都对 SHA-256）？" "y"; then
     MODELS_TO_FETCH=1
   else
     WANT_TRANSCRIBER=0
@@ -1226,8 +1226,8 @@ ask_questions() {
   if ask_yes_no "启用媒体下载吗？" "$dl_default"; then WANT_DOWNLOADER=1; else WANT_DOWNLOADER=0; fi
 
   printf '\n'
-  dim "离线转写在这台机器上把已存的视频转成文字，用的是针对普通话训练的 FunASR"
-  dim "模型。工作时约占 1 GiB 内存和两个核，另需 500 MB 模型，脚本可以替你下载并校验。"
+  dim "离线转写在这台机器上把已存的视频转成文字，用的是支持普通话、粤语、英语、日语和韩语的 SenseVoiceSmall"
+  dim "模型。工作时约占 1 GiB 内存和两个核，另需 242 MB 模型，脚本可以替你下载并校验。"
   # 和浏览器一样，不明确要求就不开：它要从第三方下载东西，又是第二个吃 CPU 的
   # 容器，不该因为有人加了 --yes 就自动装上。
   local tx_default="n"
@@ -1773,7 +1773,7 @@ latest_release() {
 }
 
 # $1 比 $2 新时返回真。带预发布后缀的版本比同样数字但没后缀的旧，所以
-# 5.1.0.dev0 排在 5.1.0 前面 —— 和控制台里 web/src/lib/version.ts 同一套规则。
+# 5.1.0.dev0 排在 5.1.0 前面。
 # 用 awk 而不是 python3，理由见 latest_release。
 version_is_newer() {
   [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
@@ -2537,8 +2537,8 @@ act_transcription() {
     warn "转写至少要两个核，这台机器只有一个。"
     return 0
   fi
-  dim "离线转写在这台机器上把已存的视频转成文字，用的是针对普通话训练的 FunASR"
-  dim "模型。工作时约占 1 GiB 内存和两个核，另需 500 MB 模型，脚本可以替你下载并校验。"
+  dim "离线转写在这台机器上把已存的视频转成文字，用的是支持普通话、粤语、英语、日语和韩语的 SenseVoiceSmall"
+  dim "模型。工作时约占 1 GiB 内存和两个核，另需 242 MB 模型，脚本可以替你下载并校验。"
   if ! ask_yes_no "开启转写吗？" "y"; then
     return 0
   fi

@@ -80,14 +80,14 @@ async def run(
 
     await transcriptions.mark_running(session, row.id)
     await session.commit()
-    payload = {
+    payload: dict[str, Any] = {
         "id": row.id.hex,
         "download_id": str(row.download_id),
         "path": transcriptions.relative_path(row, download),
-        "normalize": row.normalization_requested,
-        "normalization_failure_policy": row.normalization_failure_policy or "fallback",
         "model": row.model,
     }
+    if params.get("verify_source") is True:
+        payload["source"] = {"sha256": row.source_sha256, "size": row.source_bytes}
     try:
         # A worker may restart after the sidecar already finished. Read first so
         # recovery reuses that durable-in-process job instead of submitting a
@@ -143,7 +143,6 @@ async def run(
             session,
             row.id,
             str(job.get("error") or "transcription failed"),
-            normalization_error=str(job.get("normalization_error") or "") or None,
             started_at=job.get("started_at"),
             finished_at=job.get("finished_at"),
         )

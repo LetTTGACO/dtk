@@ -1,52 +1,45 @@
-"""The tool set.
+"""Platform queries and durable media operations exposed by DTK MCP.
 
-Ten tools, and deliberately few: every extra tool measurably lowers an agent's
-selection accuracy, and this surface has to stay pickable in one shot
-(docs/design/06-api-auth-mcp.md). A new capability is an argument to an existing
-tool unless it is a different kind of act. The two that change this instance -
-download_media and transcribe_video - are that: each writes to the operator's
-disk, so each has a write scope of its own rather than riding on a read tool.
-
-Nothing here manages identities, imports cookies, lists proxies or reads an API
-key. An agent must not be able to touch credentials, and the way to guarantee
-that is to give it no tool that could - not to check a scope inside one.
-
-Every tool blocks. REST is asynchronous-first because a promise of an immediate
-answer collapses under load, but an MCP client's model of a tool is "call it,
-get an answer": handing back a task id and asking the agent to poll burns its
-context, and most agents simply give up. So the work still goes through the same
-asynchronous path and the waiting happens here, bounded by
-``api.mcp_tool_timeout``; only when that bound is hit does the agent hear about
-a task id.
+Platform queries wait briefly for a response and return a result_id on timeout.
+Media submissions return a durable task_id that can also open saved material.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Mapping
+import json
+import uuid
+from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
+from mcp.types import CallToolResult, ImageContent, TextContent
 from pydantic import Field
 
 from dtk.core.errors import (
     DtkError,
     ErrorCode,
     ForbiddenScope,
+    Internal,
     InvalidParam,
     InvalidUrl,
     NotConfigured,
+    NotFound,
+    QueueFull,
     TaskNotFound,
 )
 from dtk.core.logging import get_logger
 from dtk.core.types import PLATFORM_READ_SCOPES, Platform, Scope, TaskState, UserRole
 from dtk.mcp import prose, routing
 from dtk.mcp.context import EndpointHealth, McpContext, PoolSnapshot, TaskOutcome
+from dtk.mcp.materials import ServiceMaterials
 from dtk.platforms.paging import MAX_PAGE_SIZE
-from dtk.urls import first_url, identify
+from dtk.services import download_requests
+from dtk.transcriber import MAX_FRAME_BATCH
+from dtk.urls import bilibili_part, first_url, identify, require_content_id
 
 log = get_logger(__name__)
 
@@ -71,28 +64,19 @@ HISTORY_DEFAULT_DAYS: Final = 30
 #: Ceiling on returned points. A year of five-minute snapshots would drown the
 #: agent's context for no gain.
 HISTORY_MAX_POINTS: Final = 500
-#: Progress snapshots are produced by the worker at this cadence. Polling any
-#: faster only repeats the same Redis value and creates noisier clients.
-TRANSCRIPTION_PROGRESS_POLL_SECONDS: Final = 1.0
-
-_TRANSCRIPTION_STAGE_PROGRESS: Final[dict[str, float]] = {
-    "queued": 0.0,
-    "decode": 1.0,
-    "vad": 3.0,
-    "punctuation": 95.0,
-    "normalization": 98.0,
-    "done": 100.0,
-}
-
-_TRANSCRIPTION_STAGE_MESSAGES: Final[dict[str, str]] = {
-    "queued": "Queued for transcription.",
-    "decode": "Decoding audio.",
-    "vad": "Detecting speech segments.",
-    "asr": "Transcribing audio.",
-    "punctuation": "Adding punctuation.",
-    "normalization": "Normalizing Chinese numbers and dates.",
-    "done": "Transcription complete.",
-}
+TaskIdArg = Annotated[str, Field(description="Durable media task ID.")]
+OptionalTaskIdArg = Annotated[str | None, Field(description="Durable media task ID.")]
+TranscriptionIdArg = Annotated[str | None, Field(description="ID of a stored transcription.")]
+OptionalPlatformArg = Annotated[str | None, Field(description="douyin, tiktok, or bilibili.")]
+ContentIdArg = Annotated[str | None, Field(description="Platform post ID as a string.")]
+UrlArg = Annotated[
+    str | None, Field(min_length=1, max_length=4096, description="Link or share text.")
+]
+PartArg = Annotated[int | None, Field(ge=1, le=2**31 - 1, description="Bilibili part number.")]
+RefreshArg = Annotated[
+    bool, Field(description="Start a fresh revision when no matching work is active.")
+]
+FrameTime = Annotated[int, Field(ge=0, le=2**53 - 1, strict=True)]
 
 PlatformArg = Annotated[
     str,
@@ -165,16 +149,28 @@ class ToolSet:
         """
         self._ctx.authorize(platform, _caller(context))
 
-    def _authorize_scope(self, scope: Scope, context: Context | None) -> Any | None:
+    def _require(
+        self,
+        context: Context | None,
+        *scopes: Scope,
+        role: UserRole = UserRole.VIEWER,
+    ) -> Any | None:
+        from dtk.api.routes.support import ROLE_RANK
+
         caller = _caller(context)
         if caller is None:
             return None
-        if not caller.permits(scope):
+        caller.require(*scopes)
+        if ROLE_RANK[caller.role] < ROLE_RANK[role]:
             raise ForbiddenScope(
-                "this credential lacks the scope required for this tool",
-                details=caller.denial(scopes=[scope]),
+                "this operation requires a higher role", details=caller.denial(roles=[role])
             )
         return caller
+
+    def _materials(self) -> ServiceMaterials:
+        if self._ctx.materials is None:
+            raise NotConfigured("durable media services are not configured")
+        return self._ctx.materials
 
     async def _health(self, endpoint: str | None) -> EndpointHealth | None:
         if not endpoint:
@@ -258,7 +254,7 @@ class ToolSet:
         snapshot = await self._snapshot()
         return {
             "status": "pending",
-            "task_id": task_id,
+            "result_id": task_id,
             "message": prose.timeout_message(task_id, timeout, snapshot, endpoint=endpoint),
         }
 
@@ -278,7 +274,11 @@ class ToolSet:
         if payload is None:
             return await self._pending(task_id, endpoint, timeout)
         data, meta = _unwrap(payload)
-        answer = {"status": "ok", "task_id": task_id, **extra, "data": data}
+        answer = {"status": "ok", **extra, "data": data}
+        if endpoint == routing.PARSE_ENDPOINT and isinstance(meta.get("parsed_url"), dict):
+            parsed = meta["parsed_url"]
+            self._authorize(routing.coerce_platform(parsed["platform"]), context)
+            answer.update(parsed)
         if meta.get("cached") is not None:
             # Worth one word: a cached answer may be minutes old, and an agent
             # comparing two calls should know which one cost a real request.
@@ -332,6 +332,7 @@ class ToolSet:
         self._authorize(kind.platform, context)
 
         endpoint, params = routing.route_url(kind)
+        params["describe_url"] = True
         return await self._fetch(
             endpoint,
             params,
@@ -345,36 +346,99 @@ class ToolSet:
 
     async def get_video(
         self,
-        platform: PlatformArg,
-        content_id: Annotated[
-            str,
-            Field(
-                description=(
-                    "The post id as a string: Douyin aweme_id, TikTok item id, Bilibili bvid "
-                    "(an av number is accepted). Always a string - these ids exceed the "
-                    "JavaScript safe integer range."
-                )
-            ),
-        ],
+        platform: OptionalPlatformArg = None,
+        content_id: ContentIdArg = None,
+        task_id: OptionalTaskIdArg = None,
+        part: PartArg = None,
         context: Context | None = None,
     ) -> dict[str, Any]:
-        """Get one post (video or image album) by its id.
-
-        Returns the normalized post: author, stats, media URLs and tags. Use
-        parse_url instead when you have a link rather than an id.
-        """
-        return await self._guarded(self._get_video(platform, content_id, context))
+        """Read post data and check for a saved, signed video download."""
+        return await self._guarded(self._get_video(platform, content_id, task_id, part, context))
 
     async def _get_video(
-        self, platform: str, content_id: str, context: Context | None = None
+        self,
+        platform: str | None,
+        content_id: str | None,
+        task_id: str | None,
+        part: int | None,
+        context: Context | None,
     ) -> dict[str, Any]:
+        caller = _caller(context)
+        can_read_media = caller is None or caller.permits(Scope.MEDIA_READ)
+        reference = None
+        if task_id is not None:
+            if any(value is not None for value in (platform, content_id, part)):
+                raise InvalidParam(
+                    "provide task_id or platform and content_id, with optional Bilibili part"
+                )
+            reference, platform, content_id, part = await self._materials().reference(
+                _uuid(task_id, "task_id")
+            )
+
+        if platform is None or content_id is None:
+            raise InvalidParam("provide task_id or platform and content_id")
         target = routing.coerce_platform(platform)
-        self._authorize(target, context)
-        identifier = routing.require_text(content_id, "content_id")
-        endpoint, params = routing.build_task(target, routing.Capability.CONTENT_DETAIL, identifier)
-        return await self._fetch(
-            endpoint, params, {"platform": target.value, "content_id": identifier}, context=context
+        try:
+            self._authorize(target, context)
+        except ForbiddenScope:
+            if caller is None or not can_read_media:
+                raise
+            can_read_post = False
+        else:
+            can_read_post = True
+        identifier = require_content_id(content_id, platform=target, field="content_id")
+        if target is not Platform.BILIBILI and task_id is not None:
+            part = None
+        selected = download_requests.resolve_part(target, part, None)
+
+        download = {"state": "forbidden"}
+        if can_read_media:
+            download = {"state": "not_saved"}
+            if self._ctx.materials is not None:
+                if reference is None:
+                    reference = await self._ctx.materials.find_reference(
+                        target, identifier, selected
+                    )
+                request = _request(context)
+                download = await self._ctx.materials.saved_download(
+                    _uuid(reference, "task_id") if reference else None,
+                    target,
+                    identifier,
+                    selected,
+                    base_url=str(request.base_url).rstrip("/") if request is not None else "",
+                )
+        post = (
+            await self._video_post(target, identifier, selected, context)
+            if can_read_post
+            else {"state": "forbidden"}
         )
+        return {
+            "platform": target.value,
+            "content_id": identifier,
+            "part": (selected or 1) if target is Platform.BILIBILI else None,
+            "task_id": reference,
+            "post": post,
+            "download": download,
+        }
+
+    async def _video_post(
+        self,
+        platform: Platform,
+        content_id: str,
+        part: int | None,
+        context: Context | None,
+    ) -> dict[str, Any]:
+        endpoint, params = routing.build_task(
+            platform, routing.Capability.CONTENT_DETAIL, content_id
+        )
+        if part is not None:
+            params["part"] = part
+        try:
+            result = await self._guarded(self._fetch(endpoint, params, {}, context=context))
+        except ToolError as exc:
+            return {"state": "failed", "error": str(exc)}
+        state = "pending" if result.pop("status") == "pending" else "done"
+        return {"state": state, **result}
 
     async def get_user(
         self,
@@ -405,9 +469,10 @@ class ToolSet:
         self._authorize(target, context)
         identifier = routing.require_text(uid, "uid")
         endpoint, params = routing.build_task(target, routing.Capability.AUTHOR_PROFILE, identifier)
-        return await self._fetch(
-            endpoint, params, {"platform": target.value, "uid": identifier}, context=context
-        )
+        result = await self._fetch(endpoint, params, {}, context=context)
+        if result["status"] == "ok":
+            result.update(_profile(target, result["data"], asked_uid=identifier))
+        return result
 
     async def list_user_posts(
         self,
@@ -459,7 +524,7 @@ class ToolSet:
         ],
         cursor: CursorArg = None,
         count: CountArg = None,
-        sort: SortArg = None,
+        sort: SortArg = "hot",
         context: Context | None = None,
     ) -> dict[str, Any]:
         """List the top-level comments on a post, one page at a time.
@@ -538,15 +603,17 @@ class ToolSet:
         identifier = routing.require_text(content_id, "content_id")
         start = _parse_since(since)
         points = await self._ctx.history.history(
-            target, identifier, since=start, limit=HISTORY_MAX_POINTS
+            target, identifier, since=start, limit=HISTORY_MAX_POINTS + 1
         )
+        count = len(points)
+        points = points[-HISTORY_MAX_POINTS:]
         return {
             "status": "ok",
             "platform": target.value,
             "content_id": identifier,
             "since": start.isoformat(),
             "point_count": len(points),
-            "truncated": len(points) >= HISTORY_MAX_POINTS,
+            "truncated": count > HISTORY_MAX_POINTS,
             "points": [point.as_dict() for point in points],
         }
 
@@ -592,97 +659,209 @@ class ToolSet:
             "summary": prose.summarize_pool(snapshot),
         }
 
-    async def get_task_result(
+    async def download_media(
         self,
-        task_id: Annotated[
-            str,
-            Field(
-                description=(
-                    "The task id from a tool call that reported status 'pending'. There is no "
-                    "other reason to call this tool."
-                )
-            ),
-        ],
+        url: UrlArg = None,
+        platform: OptionalPlatformArg = None,
+        content_id: ContentIdArg = None,
+        part: PartArg = None,
+        refresh: RefreshArg = False,
         context: Context | None = None,
     ) -> dict[str, Any]:
-        """Collect the result of a call that had not finished in time.
+        """Store a video or image album and return its durable task_id."""
+        return await self._guarded(
+            self._download_media(url, platform, content_id, part, refresh, context)
+        )
 
-        Only useful after another tool returned status 'pending' with a task id.
-        Never start here: every other tool already waits for its own answer.
-        """
-        return await self._guarded(self._get_task_result(task_id, context))
-
-    async def _get_task_result(
-        self, task_id: str, context: Context | None = None
+    async def _download_media(
+        self,
+        url: str | None,
+        platform: str | None,
+        content_id: str | None,
+        part: int | None,
+        refresh: bool,
+        context: Context | None,
     ) -> dict[str, Any]:
-        identifier = routing.require_text(task_id, "task_id")
-        try:
-            outcome = await self._ctx.tasks.result(identifier)
-        except TaskNotFound as exc:
-            raise ToolError(prose.describe_error(exc)) from None
+        caller = self._require(context, Scope.MEDIA_WRITE, role=UserRole.OPERATOR)
+        if url is not None and (platform is not None or content_id is not None):
+            raise InvalidParam("provide url or platform and content_id")
+        if url is not None:
+            url, linked_part = await self._download_url(
+                url,
+                requested_by=caller.api_key_id if caller else None,
+            )
+            if part is None:
+                part = linked_part or bilibili_part(url)
+        target, identifier = download_requests.resolve_target(
+            url=url,
+            platform=routing.coerce_platform(platform) if platform is not None else None,
+            content_id=content_id,
+        )
+        if target is Platform.BILIBILI:
+            identifier = require_content_id(identifier, platform=target)
+        selected = download_requests.resolve_part(target, part, None)
+        return await self._materials().download(
+            target,
+            identifier,
+            selected,
+            refresh=refresh,
+            requested_by=caller.api_key_id if caller else None,
+        )
 
-        # A task id is not a capability: collecting a result costs the scope that
-        # queueing the work needed. A platform endpoint goes through the same
-        # authorizer as the tool that queued it. Everything else used to go
-        # through nothing, which held while the transport admitted only
-        # platform-read keys; once media and transcription keys could reach it,
-        # they could read any task by id - a proxy probe's exit IP, a minted
-        # identity's id. Those now get the table GET /api/v1/tasks/{id} uses.
+    async def _download_url(
+        self, url: str, *, requested_by: uuid.UUID | None
+    ) -> tuple[str, int | None]:
+        kind = identify(first_url(url) or url)
+        link_part = bilibili_part(url) if kind.platform is Platform.BILIBILI else None
+        if not kind.needs_expansion or not kind.url:
+            return url, link_part
+        result_id = await self._ctx.tasks.submit_short_link(
+            kind.url,
+            config=self._ctx.config(),
+            requested_by=requested_by,
+        )
+        outcome = await self._ctx.tasks.wait(result_id, min(20, self._ctx.tool_timeout))
+        if outcome is None or not outcome.settled:
+            raise QueueFull(
+                "the short link is still being resolved; retry the submission", retry_after=2
+            )
+        data, _ = _unwrap(await self._settle(outcome, routing.PARSE_ENDPOINT))
+        if not isinstance(data, dict) or not isinstance(data.get("url"), str):
+            raise Internal("the short-link worker returned no video URL")
+        return data["url"], link_part
+
+    async def transcribe_video(
+        self,
+        task_id: TaskIdArg,
+        refresh: RefreshArg = False,
+        context: Context | None = None,
+    ) -> dict[str, Any]:
+        """Transcribe a saved video. Refresh returns a new task_id for the new revision."""
+        return await self._guarded(self._transcribe_video(task_id, refresh, context))
+
+    async def _transcribe_video(
+        self,
+        task_id: str,
+        refresh: bool,
+        context: Context | None,
+    ) -> dict[str, Any]:
+        caller = self._require(context, Scope.TRANSCRIPTION_WRITE, role=UserRole.OPERATOR)
+        status = await self._materials().transcribe(
+            _uuid(task_id, "task_id"),
+            refresh=refresh,
+            requested_by=caller.api_key_id if caller else None,
+        )
+        return {name: status[name] for name in ("task_id", "transcription")}
+
+    async def get_task(
+        self,
+        task_id: OptionalTaskIdArg = None,
+        result_id: Annotated[
+            str | None, Field(description="Result ID from a pending platform query.")
+        ] = None,
+        wait_seconds: Annotated[
+            int, Field(ge=0, le=45, description="Maximum seconds to wait.")
+        ] = 0,
+        stage: Annotated[
+            Literal["download", "transcription"], Field(description="Durable stage to wait for.")
+        ] = "download",
+        context: Context | None = None,
+    ) -> dict[str, Any]:
+        """Check or wait for a durable media task, or collect a pending platform result."""
+        return await self._guarded(self._get_task(task_id, result_id, wait_seconds, stage, context))
+
+    async def _get_task(
+        self,
+        task_id: str | None,
+        result_id: str | None,
+        wait_seconds: int,
+        stage: str,
+        context: Context | None,
+    ) -> dict[str, Any]:
+        if (task_id is None) == (result_id is None):
+            raise InvalidParam("provide exactly one of task_id or result_id")
+        if result_id is not None:
+            if stage != "download":
+                raise InvalidParam("stage is available with task_id")
+            return await self._get_result(result_id, wait_seconds, context)
+        self._require(context, Scope.MEDIA_READ, Scope.MEDIA_WRITE)
+        identifier = _uuid(task_id, "task_id")
+        materials = self._materials()
+        if wait_seconds == 0:
+            return await materials.status(identifier)
+        latest = await materials.status(identifier, progress=False)
+        try:
+            async with asyncio.timeout(wait_seconds):
+                while latest[stage]["state"] in ("queued", "running"):
+                    await asyncio.sleep(0.5)
+                    latest = await materials.status(identifier)
+        except TimeoutError:
+            final = await materials.status(identifier, progress=False)
+            for name in ("download", "transcription"):
+                if final[name]["state"] == latest[name]["state"] and "progress" in latest[name]:
+                    final[name]["progress"] = latest[name]["progress"]
+            return final
+        return latest
+
+    async def _get_result(
+        self,
+        result_id: str,
+        wait_seconds: int,
+        context: Context | None,
+    ) -> dict[str, Any]:
+        outcome = await self._ctx.tasks.result(result_id)
         platform = _platform_of(outcome.endpoint)
         if platform is not None:
             self._authorize(platform, context)
-        else:
-            self._authorize_task(outcome.endpoint, context)
+        self._authorize_task(outcome.endpoint, context)
+        if outcome.endpoint == routing.PARSE_ENDPOINT and isinstance(outcome.source_url, str):
+            source = identify(outcome.source_url)
+            if source.platform is not None:
+                self._authorize(source.platform, context)
         if outcome.pinned:
             self._authorize_pinned(context)
-
+        caller = _caller(context)
+        if caller is not None and caller.role is UserRole.DEMO and not outcome.is_demo:
+            raise TaskNotFound("no such task, or its result has expired")
+        if not outcome.settled and wait_seconds > 0:
+            waited = None
+            try:
+                async with asyncio.timeout(wait_seconds):
+                    waited = await self._ctx.tasks.wait(result_id, wait_seconds)
+            except TimeoutError:
+                pass
+            outcome = waited or await self._ctx.tasks.result(result_id)
+        answer = {"result_id": result_id, "state": outcome.state.value}
         if not outcome.settled:
-            snapshot = await self._snapshot()
-            return {
-                "status": "pending",
-                "task_id": identifier,
-                "message": prose.unfinished_task_message(identifier, outcome.state.value, snapshot),
-            }
+            return answer
+        if outcome.state is TaskState.FAILED:
+            return {**answer, "error": _task_error(outcome)}
         payload = await self._settle(outcome, "")
-        data, _meta = _unwrap(payload)
-        if outcome.endpoint == "media.download":
-            return await self._download_answer(identifier, _record_id(data, "download_id"))
-        if outcome.endpoint == "media.transcribe":
-            return await self._transcription_answer(
-                identifier, _record_id(data, "transcription_id"), reused=None
-            )
-        return {"status": "ok", "task_id": identifier, "data": data}
+        data, meta = _unwrap(payload)
+        if outcome.endpoint == routing.PARSE_ENDPOINT:
+            parsed = meta.get("parsed_url")
+            if isinstance(parsed, dict):
+                self._authorize(routing.coerce_platform(parsed["platform"]), context)
+                data = {**parsed, "data": data}
+            elif isinstance(meta.get("platform"), str):
+                self._authorize(routing.coerce_platform(meta["platform"]), context)
+        platform = _platform_of(outcome.endpoint)
+        if (
+            platform is not None
+            and outcome.endpoint
+            and outcome.endpoint.endswith(".author_profile")
+        ):
+            data = _profile(platform, data)
+        return {**answer, "result": data}
 
     def _authorize_task(self, endpoint: str | None, context: Context | None) -> None:
-        caller = _caller(context)
-        if caller is None:  # stdio: the local process owner
-            return
-        # Imported here for the reason authorize_platform gives: the route
-        # package imports this one to mount the server.
-        from dtk.api.routes.operations import scopes_for_task
+        from dtk.api.routes.operations import role_for_task, scopes_for_task
 
-        # A row with no endpoint matches nothing and falls back to admin, which
-        # is the safe direction for a task this build cannot place.
-        caller.require(*scopes_for_task(endpoint or ""))
-        # The role half, as GET /api/v1/tasks/{id} applies it. A key carries
-        # its owner's role, so a viewer's key holding the scope stops here.
-        from dtk.api.routes.operations import role_for_task
-        from dtk.api.routes.support import ROLE_RANK
-
-        floor = role_for_task(endpoint or "")
-        if ROLE_RANK[caller.role] < ROLE_RANK[floor]:
-            raise ForbiddenScope(
-                "reading this task requires a higher role", details=caller.denial(roles=[floor])
-            )
+        self._require(context, *scopes_for_task(endpoint or ""), role=role_for_task(endpoint or ""))
 
     def _authorize_pinned(self, context: Context | None) -> None:
-        """A task sent as a named identity holds that session's private view.
-
-        No tool here can name one, but a task id is not a capability: the REST
-        API can, and an id travels. Collecting it costs what naming it costs.
-        """
         caller = _caller(context)
-        if caller is None:  # stdio: the local process owner
+        if caller is None:
             return
         from dtk.api.routes.support import POOL_ROLE, POOL_SCOPES, handles_credentials
 
@@ -692,294 +871,159 @@ class ToolSet:
                 details=caller.denial(scopes=POOL_SCOPES, roles=[POOL_ROLE]),
             )
 
-    async def _download_answer(self, task_id: str | None, download_id: str) -> dict[str, Any]:
-        """The stored download, or why there is none - never "ok" for nothing."""
-        gateway = self._ctx.downloads
-        if gateway is None:
-            raise NotConfigured("media downloads are not configured on this instance")
-        record = await gateway.get(download_id)
-        state = str(record.get("state") or "")
-        if state in ("failed", "cancelled"):
-            raise ToolError(
-                prose.unsettled_media_message("download", download_id, state, record.get("error"))
-            )
-        return {"status": "ok", "task_id": task_id, "download_id": download_id, "data": record}
-
-    async def _transcription_answer(
-        self, task_id: str | None, transcription_id: str, *, reused: str | None
-    ) -> dict[str, Any]:
-        """The stored transcript, or why there is none."""
-        gateway = self._ctx.transcriptions
-        if gateway is None:
-            raise NotConfigured("transcription is not configured on this instance")
-        record = await gateway.get(transcription_id)
-        state = str(record.get("state") or "")
-        if state in ("failed", "cancelled"):
-            raise ToolError(
-                prose.unsettled_media_message(
-                    "transcription", transcription_id, state, record.get("error")
-                )
-            )
-        if reused is not None:
-            record["reused"] = reused
-        return {
-            "status": "ok",
-            "task_id": task_id,
-            "transcription_id": transcription_id,
-            "data": record,
-        }
-
-    async def download_media(
+    async def get_transcript(
         self,
-        url: Annotated[
-            str | None,
-            Field(
-                default=None,
-                description=(
-                    "A full Douyin, TikTok or Bilibili post URL, or share text containing one. "
-                    "Expand short links with parse_url first."
-                ),
-            ),
+        task_id: OptionalTaskIdArg = None,
+        transcription_id: TranscriptionIdArg = None,
+        start_ms: Annotated[
+            int | None, Field(ge=0, le=2**53 - 1, description="Window start in ms.")
         ] = None,
-        platform: Annotated[
-            str | None,
-            Field(default=None, description="Platform: 'douyin', 'tiktok' or 'bilibili'."),
+        end_ms: Annotated[
+            int | None, Field(gt=0, le=2**53 - 1, description="Window end in ms, exclusive.")
         ] = None,
-        content_id: Annotated[
-            str | None,
-            Field(default=None, description="Post id as a string, paired with platform."),
+        offset: Annotated[
+            int | None, Field(ge=0, le=2**53 - 1, description="Matching segments to skip.")
         ] = None,
-        skip_existing: Annotated[
-            bool,
-            Field(
-                default=True,
-                description="Answer from disk when this post's media is already stored.",
-            ),
-        ] = True,
-        part: Annotated[
-            int | None,
-            Field(
-                default=None,
-                description=(
-                    "Bilibili only: which part of a video uploaded in several, from 1. "
-                    "Omit for the part the URL's ?p= names, or the first. Each part is "
-                    "its own download_id."
-                ),
-            ),
+        limit: Annotated[
+            int | None, Field(ge=1, le=200, description="Matching segments per page.")
         ] = None,
+        format: Annotated[
+            Literal["json", "markdown"],
+            Field(description="Include timestamped Markdown when selected."),
+        ] = "json",
         context: Context | None = None,
     ) -> dict[str, Any]:
-        """Store one post's video and images on this instance.
-
-        Call this before transcribe_video, which takes the download_id it
-        returns. Unlike the read tools it changes this instance: it writes files
-        to the operator's disk, and a post that has not been parsed here yet is
-        fetched through the identity pool first. With skip_existing (the
-        default) a post already on disk is answered without fetching anything.
-        """
+        """Read transcript text and timed segments. Continue a page with page.next_offset."""
         return await self._guarded(
-            self._download_media(url, platform, content_id, skip_existing, context, part)
+            self._get_transcript(
+                task_id,
+                transcription_id,
+                context,
+                start_ms=start_ms,
+                end_ms=end_ms,
+                offset=offset,
+                limit=limit,
+                format=format,
+            )
         )
 
-    async def _download_media(
+    async def _get_transcript(
         self,
-        url: str | None,
-        platform: str | None,
-        content_id: str | None,
-        skip_existing: bool,
+        task_id: str | None,
+        transcription_id: str | None,
         context: Context | None,
-        part: int | None = None,
+        **options: Any,
     ) -> dict[str, Any]:
-        caller = self._authorize_scope(Scope.MEDIA_WRITE, context)
-        gateway = self._ctx.downloads
-        if gateway is None:
-            raise NotConfigured("media downloads are not configured on this instance")
-        target_platform = routing.coerce_platform(platform) if platform else None
-        record = await gateway.start(
-            url=url.strip() if url and url.strip() else None,
-            platform=target_platform,
-            content_id=content_id.strip() if content_id and content_id.strip() else None,
-            skip_existing=skip_existing,
-            requested_by=getattr(caller, "api_key_id", None),
-            is_demo=getattr(caller, "role", None) is UserRole.DEMO,
-            part=part,
-        )
-        download_id = str(record["download_id"])
-        task_id = str(record["task_id"]) if record.get("task_id") else None
-        if record.get("reused") == "already_stored" or task_id is None:
-            return await self._download_answer(task_id, download_id)
-        timeout = self._ctx.tool_timeout
-        outcome = await self._ctx.tasks.wait(task_id, timeout)
-        if outcome is None or not outcome.settled:
-            pending = await self._pending(task_id, "media.download", timeout)
-            return {**pending, "download_id": download_id}
-        await self._settle(outcome, "media.download")
-        return await self._download_answer(task_id, download_id)
+        self._require(context, Scope.TRANSCRIPTION_READ, Scope.TRANSCRIPTION_WRITE)
+        task, transcript = _material_ids(task_id, transcription_id)
+        return await self._materials().transcript(task, transcript, **options)
 
-    async def transcribe_video(
+    async def get_frames(
         self,
-        download_id: Annotated[
-            str,
-            Field(description="The download_id download_media returned for the post."),
+        task_id: OptionalTaskIdArg = None,
+        transcription_id: TranscriptionIdArg = None,
+        at_ms: Annotated[
+            list[FrameTime] | None,
+            Field(
+                min_length=1,
+                max_length=MAX_FRAME_BATCH,
+                description="Playback times in milliseconds, in order.",
+            ),
+        ] = None,
+        frame_id: Annotated[
+            str | None, Field(description="Original archived frame ID. Requires task_id.")
+        ] = None,
+        context: Context | None = None,
+    ) -> CallToolResult:
+        """Read up to six JPEGs. Each successful frame has a content_index in the response."""
+        metadata = await self._guarded(
+            self._get_frames(task_id, transcription_id, at_ms, frame_id, context)
+        )
+        images: list[ImageContent] = []
+        for item in metadata["frames"]:
+            jpeg = item.pop("jpeg_base64", None)
+            if jpeg is not None:
+                item["content_index"] = len(images) + 1
+                images.append(ImageContent(data=jpeg, mime_type="image/jpeg", type="image"))
+        return CallToolResult(
+            content=[TextContent(text=json.dumps(metadata), type="text"), *images],
+            structured_content=metadata,
+        )
+
+    async def _get_frames(
+        self,
+        task_id: str | None,
+        transcription_id: str | None,
+        at_ms: list[int] | None,
+        frame_id: str | None,
+        context: Context | None,
+    ) -> dict[str, Any]:
+        self._require(context, Scope.MEDIA_READ)
+        task, transcript = _material_ids(task_id, transcription_id)
+        if (at_ms is None) == (frame_id is None) or (frame_id is not None and task is None):
+            raise InvalidParam("provide at_ms, or task_id with an archived frame_id")
+        if transcript is not None:
+            self._require(context, Scope.TRANSCRIPTION_READ, Scope.TRANSCRIPTION_WRITE)
+        return await self._materials().frames(
+            task,
+            transcript,
+            at_ms=at_ms,
+            frame_id=_uuid(frame_id, "frame_id") if frame_id is not None else None,
+        )
+
+    async def get_article(
+        self,
+        content_id: Annotated[
+            str, Field(pattern=r"^[0-9]{1,32}$", description="Saved Douyin article content ID.")
         ],
-        normalize: Annotated[
-            bool,
-            Field(
-                default=True,
-                description="Write Chinese numbers, dates and amounts as digits.",
-            ),
-        ] = True,
-        refresh: Annotated[
-            bool,
-            Field(
-                default=False,
-                description="Transcribe again even when a finished transcript exists.",
-            ),
-        ] = False,
         context: Context | None = None,
     ) -> dict[str, Any]:
-        """Transcribe the speech in a video this instance has stored.
+        """Read original Markdown of a saved Douyin article."""
+        return await self._guarded(self._get_article(content_id, context))
 
-        Takes the download_id from download_media; a post that is not stored
-        yet has to go through that tool first. The speech model runs on this
-        instance and the transcript is kept, so asking again for the same video
-        returns the stored text unless refresh is true, and asking while one is
-        running joins it rather than starting a second.
-        """
-        return await self._guarded(self._transcribe_video(download_id, normalize, refresh, context))
-
-    async def _transcribe_video(
-        self,
-        download_id: str,
-        normalize: bool,
-        refresh: bool,
-        context: Context | None,
-    ) -> dict[str, Any]:
-        caller = self._authorize_scope(Scope.TRANSCRIPTION_WRITE, context)
-        gateway = self._ctx.transcriptions
-        if gateway is None:
-            raise NotConfigured("transcription is not configured on this instance")
-        record, reused = await gateway.start(
-            routing.require_text(download_id, "download_id"),
-            normalize=normalize,
-            refresh=refresh,
-            requested_by=getattr(caller, "api_key_id", None),
-            is_demo=getattr(caller, "role", None) is UserRole.DEMO,
-        )
-        transcription_id = str(record["transcription_id"])
-        task_id = str(record["task_id"]) if record.get("task_id") else None
-        if record.get("state") not in ("queued", "running"):
-            return await self._transcription_answer(task_id, transcription_id, reused=reused)
-        if task_id is None:
-            # A live transcription is committed together with its task, so this
-            # is a row from before that rule. There is nothing to wait on.
-            raise ToolError(
-                prose.describe(
-                    ErrorCode.INTERNAL,
-                    f"transcription {transcription_id} is live but has no task to wait on; "
-                    "cancel it from the console and call transcribe_video again",
-                )
-            )
-        timeout = self._ctx.tool_timeout
-        outcome = await self._wait_for_transcription(task_id, transcription_id, context)
-        if outcome is None or not outcome.settled:
-            pending = await self._pending(task_id, "media.transcribe", timeout)
-            return {**pending, "transcription_id": transcription_id}
-        await self._settle(outcome, "media.transcribe")
-        answer = await self._transcription_answer(task_id, transcription_id, reused=reused)
-        if _wants_progress(context):
-            assert context is not None
-            await _report_transcription_progress(
-                context, 100.0, _TRANSCRIPTION_STAGE_MESSAGES["done"]
-            )
-        return answer
-
-    async def _wait_for_transcription(
-        self,
-        task_id: str,
-        transcription_id: str,
-        context: Context | None,
-    ) -> TaskOutcome | None:
-        """Wait for completion while forwarding optional MCP progress.
-
-        A client that did not include ``progressToken`` takes the original
-        long-poll path exactly. Supporting clients get best-effort Redis
-        snapshots alongside that same wait; the durable task result remains
-        the only authoritative outcome.
-        """
-        timeout = self._ctx.tool_timeout
-        if not _wants_progress(context):
-            return await self._ctx.tasks.wait(task_id, timeout)
-
-        assert context is not None
-        gateway = self._ctx.transcriptions
-        assert gateway is not None
-        await _report_transcription_progress(context, 0.0, _TRANSCRIPTION_STAGE_MESSAGES["queued"])
-        last_progress = 0.0
-        last_revision = -1
-        last_text = ""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        waiter = asyncio.create_task(self._ctx.tasks.wait(task_id, timeout))
-        try:
-            while not waiter.done():
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    break
-                await asyncio.wait(
-                    {waiter},
-                    timeout=min(TRANSCRIPTION_PROGRESS_POLL_SECONDS, remaining),
-                )
-                try:
-                    # Bounded like everything else in the wait: a slow Redis
-                    # read must not carry the call past the tool timeout.
-                    snapshot = await asyncio.wait_for(
-                        gateway.progress(transcription_id),
-                        timeout=max(0.1, deadline - loop.time()),
-                    )
-                except Exception as exc:  # progress must never mask the real result
-                    log.warning(
-                        "mcp.transcription_progress_read_failed",
-                        transcription_id=transcription_id,
-                        error=repr(exc),
-                    )
-                    snapshot = None
-                if snapshot is None:
-                    continue
-                revision = int(snapshot.get("revision") or 0)
-                if revision == last_revision:
-                    continue
-                last_revision = revision
-                progress = _transcription_progress(snapshot)
-                partial_text = str(snapshot.get("partial_text") or "")
-                delta = _appended_text(last_text, partial_text)
-                # MCP requires progress to increase for a token. A sidecar
-                # callback can update the text just before its matching media
-                # position; defer that snapshot instead of repeating a value.
-                if progress <= last_progress:
-                    continue
-                await _report_transcription_progress(
-                    context,
-                    progress,
-                    _transcription_progress_message(snapshot, delta),
-                )
-                last_progress = progress
-                last_text = partial_text
-
-            if waiter.done():
-                outcome = await waiter
-            else:
-                waiter.cancel()
-                await asyncio.gather(waiter, return_exceptions=True)
-                return None
-            return outcome
-        finally:
-            if not waiter.done():
-                waiter.cancel()
-                await asyncio.gather(waiter, return_exceptions=True)
+    async def _get_article(self, content_id: str, context: Context | None) -> dict[str, Any]:
+        self._require(context, Scope.ARCHIVE_READ)
+        return await self._materials().article(content_id)
 
 
-def _caller(context: Context | None) -> Any | None:
+def _uuid(value: str | None, field: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value or "")
+    except ValueError:
+        raise InvalidParam(f"{field} must be a valid UUID") from None
+
+
+def _material_ids(
+    task_id: str | None,
+    transcription_id: str | None,
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    if (task_id is None) == (transcription_id is None):
+        raise InvalidParam("provide exactly one of task_id or transcription_id")
+    return (
+        _uuid(task_id, "task_id") if task_id is not None else None,
+        _uuid(transcription_id, "transcription_id") if transcription_id is not None else None,
+    )
+
+
+def _task_error(outcome: TaskOutcome) -> dict[str, Any]:
+    error = outcome.error or {}
+    return {
+        "code": str(error.get("code") or ErrorCode.INTERNAL.value),
+        "message": prose.describe_task_error(outcome.error, endpoint=outcome.endpoint),
+    }
+
+
+def _profile(platform: Platform, data: Any, asked_uid: str | None = None) -> dict[str, Any]:
+    profile = data if isinstance(data, dict) else {}
+    uid = profile.get("sec_uid" if platform is Platform.TIKTOK else "uid")
+    if not uid and asked_uid is not None and not asked_uid.startswith("@"):
+        uid = asked_uid
+    if not isinstance(uid, str) or not uid:
+        raise NotFound("the platform returned no stable author uid")
+    return {"platform": platform.value, "uid": uid, "data": data}
+
+
+def _request(context: Context | None) -> Any | None:
     """The principal the transport authenticated, when there is one.
 
     Over streamable-http the SDK carries the Starlette request on the call
@@ -993,73 +1037,11 @@ def _caller(context: Context | None) -> Any | None:
         request = context.request_context.request
     except (AttributeError, ValueError):  # no request context on this transport
         return None
-    return getattr(getattr(request, "state", None), "principal", None)
+    return request
 
 
-def _wants_progress(context: Context | None) -> bool:
-    """Whether this call supplied MCP's opt-in progress token."""
-    if context is None:
-        return False
-    try:
-        request_context = context.request_context
-    except (AttributeError, ValueError):
-        return False
-    meta = getattr(request_context, "meta", None)
-    if isinstance(meta, Mapping):
-        token = meta.get("progress_token", meta.get("progressToken"))
-    else:
-        token = getattr(meta, "progress_token", None)
-    if token is not None:
-        return True
-    params = getattr(request_context, "params", None)
-    if isinstance(params, Mapping):
-        raw_meta = params.get("_meta")
-        if isinstance(raw_meta, Mapping):
-            return raw_meta.get("progressToken", raw_meta.get("progress_token")) is not None
-    return False
-
-
-async def _report_transcription_progress(context: Context, progress: float, message: str) -> None:
-    """Keep the optional UI channel from changing tool-result semantics."""
-    try:
-        await context.report_progress(progress, 100.0, message)
-    except Exception as exc:
-        log.warning(
-            "mcp.transcription_progress_report_failed",
-            progress=progress,
-            error=repr(exc),
-        )
-
-
-def _transcription_progress(snapshot: dict[str, Any]) -> float:
-    stage = str(snapshot.get("stage") or snapshot.get("state") or "queued")
-    if stage == "asr":
-        processed = max(0, int(snapshot.get("processed_ms") or 0))
-        duration = max(0, int(snapshot.get("duration_ms") or 0))
-        if duration:
-            return min(90.0, 5.0 + 85.0 * processed / duration)
-        return 5.0
-    return _TRANSCRIPTION_STAGE_PROGRESS.get(stage, 0.0)
-
-
-def _appended_text(previous: str, current: str) -> str:
-    if not current:
-        return ""
-    if current.startswith(previous):
-        return current[len(previous) :]
-    # A restarted sidecar may rebuild its provisional buffer. Sending the new
-    # snapshot is safer than pretending it is an append to an unrelated prefix.
-    return current
-
-
-def _transcription_progress_message(snapshot: dict[str, Any], delta: str) -> str:
-    stage = str(snapshot.get("stage") or snapshot.get("state") or "queued")
-    message = _TRANSCRIPTION_STAGE_MESSAGES.get(stage, "Transcription is running.")
-    if stage == "asr" and snapshot.get("progress_percent") is not None:
-        message = f"Transcribing audio ({float(snapshot['progress_percent']):.1f}% of media)."
-    if delta:
-        message = f"{message} Provisional text: {delta}"
-    return message
+def _caller(context: Context | None) -> Any | None:
+    return getattr(getattr(_request(context), "state", None), "principal", None)
 
 
 def _platform_of(endpoint: str | None) -> Platform | None:
@@ -1074,16 +1056,6 @@ def _platform_of(endpoint: str | None) -> Platform | None:
         return Platform(endpoint.split(".", 1)[0])
     except ValueError:
         return None
-
-
-def _record_id(data: Any, key: str) -> str:
-    """The record a finished media task names, which the answer is read from."""
-    value = data.get(key) if isinstance(data, dict) else None
-    if not value:
-        raise ToolError(
-            prose.describe(ErrorCode.INTERNAL, f"the finished task did not name its {key}")
-        )
-    return str(value)
 
 
 def _unwrap(payload: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
@@ -1126,7 +1098,10 @@ TOOL_METHODS: Final[tuple[str, ...]] = (
     "pool_status",
     "download_media",
     "transcribe_video",
-    "get_task_result",
+    "get_task",
+    "get_transcript",
+    "get_frames",
+    "get_article",
 )
 
 

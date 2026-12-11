@@ -300,6 +300,11 @@ export default tseslint.config(
     },
   },
   {
+    // Standalone design prototype with its own Chinese sample content.
+    files: ['prototypes/collection-subscriptions/**/*.{ts,tsx}'],
+    rules: { 'local/no-cjk-source': 'off' },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     plugins: { local, 'react-hooks': reactHooks },
     rules: {

@@ -139,10 +139,7 @@ Navigation is grouped by what you reach for during an incident rather than by th
 
 Content and Developer used to be one "Tools" group of eight, which put what this instance has collected in the same list as the pages for building against its API. Every row also has an icon of its own, because in the collapsed rail the icon is all there is to tell two pages apart.
 
-Two things are pinned under the scrolling navigation rather than living in a group:
-
-- **About** (`/about`) — the colophon: licence, copyright, links to the repository and issue tracker, and the donation addresses. It is a page in this console, so it reads as one more nav row.
-- **The sponsor strip** — a labelled outbound link to the project's sponsor, hidden when the sidebar is collapsed to icons. Two deliberate choices here: the logo image is **served from your own instance**, never fetched from the sponsor's host, so opening the console does not report to a third party that your deployment exists; and the strip says "sponsor" out loud rather than posing as a feature. The link carries fixed campaign parameters that describe the project and the placement, never you, your instance or your visitors — every self-hosted copy sends exactly the same string.
+**About** (`/about`) sits below the scrolling navigation. It shows the upstream source, version, copyright and licence.
 
 The MCP entry points at `/mcp-guide` and not `/mcp`, because `/mcp` belongs to the MCP endpoint itself, mounted on the API. The endpoint's own path is `/mcp/` with the trailing slash; `/mcp` answers `307 Temporary Redirect` to it, so configure clients with the slash — see [MCP and AI agents](./12-mcp.md). `/parse` redirects to `/downloads`; the parse tool became a mode of that page and the old path was kept because it had been in the navigation for the life of v5.
 
@@ -353,12 +350,6 @@ The two "unknown" messages are separate on purpose. One message covering both us
 Estimated row counts per table, with the database size in the card's description. The tables reported are `request_log`, `identity_events`, `content_snapshots`, `tasks` and `identities`.
 
 Read "estimated" literally. `count(*)` on the request log is a full scan of the largest table in the system, far too expensive for a status endpoint that gets polled, and the three figures behind that word come from three different places: the hypertables `request_log`, `identity_events` and `content_snapshots` from TimescaleDB's chunk-aware estimate, `tasks` from the planner's `reltuples`, and `identities` from an exact `count(*)` — that table is small enough to afford one. A table whose estimate is genuinely unknown — a relation nobody has analysed, or a server without TimescaleDB — is **dropped from the table entirely** rather than shown with a blank cell, so a row that is missing is not a row reading zero. Use these numbers to size a retention policy, not to audit anything.
-
-### Update check
-
-**On by default, and the request is made by your browser, never by the server.** The toggle writes the runtime setting `system.check_updates`, so the choice survives a restart. A `viewer` cannot change it, and the demo account does not see the card at all: the settings it is built on are not readable by that account.
-
-While it is on, the console asks once per 24 hours per browser after you sign in, and shows a notice only if a newer release exists — never to the demo account, which cannot upgrade anything. "Check now" makes the same request on demand, **from your browser to `api.github.com`**. The result compares the latest release tag against your running version, treating `v5.0.0` and `5.0.0` as the same release. Because the browser asks and the server does not, the request carries nothing about the deployment, which is why it is on: an instance that never learns it is out of date is the more common harm on a self-hosted tool. Turn it off on an air-gapped box.
 
 ## Logs
 

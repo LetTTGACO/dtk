@@ -71,7 +71,6 @@ class BootstrapSettings(BaseSettings):
     transcriber_url: str = ""
     transcriber_token: str = ""
     transcriber_timeout_seconds: int = 3600
-    transcriber_normalization_failure_policy: str = "fallback"
 
     @field_validator("secret_key")
     @classmethod
@@ -603,6 +602,22 @@ RUNTIME_SETTINGS: dict[str, SettingSpec] = {
             validate=_watch_floor,
         ),
         SettingSpec(
+            "watchlist.collection_min_interval_seconds",
+            5 * 60,
+            Scope.RUNTIME,
+            int,
+            "Shortest scan interval for a collection subscription.",
+            validate=_watch_floor,
+        ),
+        SettingSpec(
+            "watchlist.collection_default_interval_seconds",
+            60 * 60,
+            Scope.RUNTIME,
+            int,
+            "Default scan interval for a new collection subscription.",
+            validate=_watch_floor,
+        ),
+        SettingSpec(
             "watchlist.default_interval_seconds",
             DEFAULT_WATCH_INTERVAL,
             Scope.RUNTIME,
@@ -722,19 +737,6 @@ RUNTIME_SETTINGS: dict[str, SettingSpec] = {
             "about 4s without a proxy; later calls for the same identity are "
             "answered by the resident page in milliseconds. Raise "
             "DTK_BROWSER_WARM_CONTEXTS to keep more identities resident.",
-        ),
-        # --- misc -----------------------------------------------------------
-        SettingSpec(
-            "system.check_updates",
-            True,
-            Scope.RUNTIME,
-            bool,
-            "Let the console ask GitHub, once a day, whether a newer release "
-            "exists. The request is made by the operator's browser and never by "
-            "this server, so it carries no information about the deployment - "
-            "which is what makes it defensible to have on by default. An "
-            "instance that never learns it is out of date is the more common "
-            "harm on a self-hosted tool. Turn it off for an air-gapped box.",
         ),
     ]
 }

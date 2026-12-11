@@ -383,14 +383,28 @@ def _stats(node: Node) -> ContentStats:
     )
 
 
-def content_from_node(detail: Node, *, fetched_at: datetime) -> Content:
+def article_info(raw: Any) -> dict[str, Any] | None:
+    info = raw.get("article_info") if isinstance(raw, dict) else None
+    identifier = info.get("article_id") if isinstance(info, dict) else None
+    if isinstance(identifier, str) and identifier.isascii() and identifier.isdigit():
+        return info
+    return None
+
+
+def content_from_node(
+    detail: Node, *, fetched_at: datetime, allow_articles: bool = False
+) -> Content:
     """Build a :class:`Content` from one ``aweme`` object.
 
     Shared by the detail endpoint and the post list, which return the same
     object shape - the whole point of the normalization contract.
     """
     content_id = detail.id("aweme_id")
-    title, description = split_title(detail.text("desc"))
+    article = article_info(detail.raw()) if allow_articles else None
+    description_text = (optional_str(detail.get("desc")) or "") if article else detail.text("desc")
+    title, description = split_title(description_text)
+    if article:
+        title = optional_str(article.get("article_title")) or title
 
     status = detail.child("status")
     is_deleted = optional_bool(status.get("is_delete"))
@@ -404,10 +418,14 @@ def content_from_node(detail: Node, *, fetched_at: datetime) -> Content:
     # A withdrawn or restricted post keeps its metadata but loses its media
     # URLs. Demanding them would turn 'this video was deleted' into a false
     # UPSTREAM_CHANGED bug report.
-    media = _media(detail, kind, require_media=not (is_deleted or is_private))
+    media = (
+        Media(covers=_covers(detail.opt_child("video")), access=ACCESS)
+        if article
+        else _media(detail, kind, require_media=not (is_deleted or is_private))
+    )
 
     duration_ms = None
-    if kind is ContentKind.VIDEO:
+    if kind is ContentKind.VIDEO and not article:
         video = detail.opt_child("video")
         duration_ms = optional_positive_int(video.get("duration")) if video is not None else None
         if duration_ms is None:
@@ -437,10 +455,14 @@ def content_from_node(detail: Node, *, fetched_at: datetime) -> Content:
     )
 
 
-def parse_content(payload: Mapping[str, Any], *, fetched_at: datetime) -> Content:
+def parse_content(
+    payload: Mapping[str, Any], *, fetched_at: datetime, allow_articles: bool = False
+) -> Content:
     """Parse ``/aweme/v1/web/aweme/detail/``."""
     root = _guard(payload)
-    return content_from_node(root.child("aweme_detail"), fetched_at=fetched_at)
+    return content_from_node(
+        root.child("aweme_detail"), fetched_at=fetched_at, allow_articles=allow_articles
+    )
 
 
 def parse_author(payload: Mapping[str, Any]) -> Author:
@@ -534,7 +556,9 @@ def parse_author_collections(payload: Mapping[str, Any]) -> Page[Collection]:
     return Page(items=items, cursor=cursor, has_more=has_more)
 
 
-def parse_collection_posts(payload: Mapping[str, Any], *, fetched_at: datetime) -> Page[Content]:
+def parse_collection_posts(
+    payload: Mapping[str, Any], *, fetched_at: datetime, allow_articles: bool = False
+) -> Page[Content]:
     """Parse ``/aweme/v1/web/collects/video/list/``.
 
     Ordinary posts in the ordinary ``aweme_list`` envelope, so the items reuse
@@ -548,7 +572,10 @@ def parse_collection_posts(payload: Mapping[str, Any], *, fetched_at: datetime) 
     returned ``cursor`` and no ``max_cursor`` at all.
     """
     root = _guard(payload)
-    items = [content_from_node(item, fetched_at=fetched_at) for item in root.children("aweme_list")]
+    items = [
+        content_from_node(item, fetched_at=fetched_at, allow_articles=allow_articles)
+        for item in root.children("aweme_list")
+    ]
     has_more = optional_bool(root.present("has_more"))
     cursor = optional_id(root.get("cursor")) if has_more else None
     if has_more and cursor is None:

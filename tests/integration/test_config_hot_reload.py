@@ -70,32 +70,14 @@ class TestRegistry:
         assert RUNTIME_SETTINGS["security.enable_task_webhook"].scope is Scope.SENSITIVE
 
     def test_dangerous_defaults_are_off(self):
-        """The three settings that widen what THIS SERVER will do for a caller.
-
-        `system.check_updates` used to be asserted here too and is deliberately
-        not any more. It does not belong: the other three decide what the server
-        itself will connect to or accept, and off is the only safe default for
-        each. The update check is a `fetch` the operator's own browser makes to
-        github.com while they have the console open - it is not server-side
-        attack surface, and the server never makes it at all, which is asserted
-        directly in :meth:`test_the_update_check_never_runs_on_the_server`
-        rather than approximated by a boolean.
-        """
+        """Settings that widen the server's network access are off by default."""
         cfg = Config.defaults()
         assert cfg.get("security.url_allowlist") == []
         assert cfg.get("security.enable_task_webhook") is False
         assert cfg.get("security.cors_allow_origins") == []
 
-    def test_the_update_check_never_runs_on_the_server(self):
-        """No Python in this project talks to GitHub.
-
-        This is the property that made "off by default" feel necessary, and it
-        is worth asserting for its own sake: an instance that phoned home would
-        be reporting that this deployment exists, how many people use it and how
-        often. Keeping the check in the browser is what makes it defensible to
-        have on by default, so a server-side release check should fail here
-        before anybody has to notice it in review.
-        """
+    def test_server_has_no_github_http_requests(self):
+        """The server does not contact GitHub for release information."""
         offenders = []
         for path in (REPO / "src" / "dtk").rglob("*.py"):
             text = path.read_text(encoding="utf-8")

@@ -3,7 +3,7 @@
     "name": "DTK",
     "console": "Console",
     "tagline": "Self-hosted Douyin, TikTok and Bilibili data API",
-    "documentTitle": "{page} · DTK console"
+    "documentTitle": "{page} · DTK Console"
   },
   "action": {
     "save": "Save",

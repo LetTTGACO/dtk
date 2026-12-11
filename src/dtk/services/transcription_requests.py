@@ -10,12 +10,14 @@ without one. Every one of those was a difference nobody chose.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from dtk.core.errors import QueueFull
 from dtk.core.logging import get_logger
 from dtk.db.models import Transcription
 from dtk.services import tasks, transcriptions
@@ -38,20 +40,18 @@ async def start(
     session: AsyncSession,
     *,
     config: Any,
-    normalization_failure_policy: str,
     download_id: uuid.UUID,
-    normalize: bool,
     refresh: bool,
     requested_by: uuid.UUID | None = None,
     is_demo: bool = False,
+    bind: Callable[[uuid.UUID], None] | None = None,
+    verify_source: bool = False,
 ) -> TranscriptionStart:
     """Create or reuse a transcription, then commit and publish its task."""
     try:
         row, reused = await transcriptions.prepare(
             session,
             download_id,
-            normalize=normalize,
-            normalization_failure_policy=normalization_failure_policy,
             refresh=refresh,
             requested_by=requested_by,
         )
@@ -61,28 +61,38 @@ async def start(
         # flush. Postgres only raises once that row is committed, so one more
         # lookup finds it. Once - a second refusal is not a race this explains.
         await session.rollback()
+        if bind is not None:
+            raise QueueFull(
+                "another transcription was submitted concurrently; try again", retry_after=1
+            ) from None
         row, reused = await transcriptions.prepare(
             session,
             download_id,
-            normalize=normalize,
-            normalization_failure_policy=normalization_failure_policy,
             refresh=False,
             requested_by=requested_by,
         )
     if reused is not None:
+        if verify_source and refresh:
+            # An explicit revision requires a new run after any active job.
+            raise QueueFull("another transcription uses this source; try again", retry_after=5)
         return TranscriptionStart(row=row, reused=reused)
 
     await tasks.refuse_when_queue_full(config, endpoint=ENDPOINT)
+    params: dict[str, Any] = {"transcription_id": str(row.id)}
+    if verify_source:
+        params["verify_source"] = True
     task_id = await tasks.create(
         session,
         ENDPOINT,
-        {"transcription_id": str(row.id)},
+        params,
         api_key_id=requested_by,
         is_demo=is_demo,
     )
     # One commit for both rows. A transcription committed before it carries its
     # task id is one a caller can read and nothing can collect.
     row.task_id = task_id
+    if bind is not None:
+        bind(row.id)
     await session.commit()
 
     try:
@@ -104,7 +114,6 @@ async def start(
         "media.transcription.requested",
         transcription_id=str(row.id),
         download_id=str(download_id),
-        normalize=normalize,
     )
     return TranscriptionStart(row=row, reused=None)
 

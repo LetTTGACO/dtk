@@ -150,9 +150,6 @@
         "channels": "告警的投递目标：一个通道描述列表，每项包含 type、url 与 language 三个字段。",
         "language": "告警文本使用的语言；未单独指定语言的通道会使用它。"
       },
-      "system": {
-        "check_updates": "控制台是否可以每天向 GitHub 询问一次有没有新版本。请求由运维人员的浏览器发出，从不由这台服务器发出，默认开启。"
-      },
       "security.request_proxy": "是否允许调用方通过 ?proxy= 使用自己的代理出口。deny 直接拒绝该参数；public 仅允许公网可路由地址；any 连回环和内网地址也允许——这意味着任何持有 API Key 的人都能访问本服务器所在的内网。",
       "api.public_endpoints": "无需 API Key 即可访问的接口列表，每项写成 '<METHOD> <路径>'，与 API 文档中的写法完全一致，例如 'GET /api/v1/{{platform}}/video'。留空表示所有接口都需要凭证（默认）。管理、认证与初始化类接口无论如何都不会被开放。",
       "archive.enabled": "在任务结果过期后，继续把解析到的作品与作者保存在数据库中。关闭后本实例只保留日志与指标历史，今天解析过的作品明天就查不到了。",
@@ -167,6 +164,8 @@
         "mirror_max_age_seconds": "归档里的媒体链接超过多久之后，下载前需要重新解析作品以获取新链接。带签名的 CDN 链接几小时内就会过期；设为 0 表示每次都重新解析，这会消耗一次身份池的请求配额。"
       },
       "watchlist": {
+        "collection_default_interval_seconds": "新建收藏夹订阅的默认扫描间隔，单位为秒。",
+        "collection_min_interval_seconds": "收藏夹订阅的最短扫描间隔，单位为秒。",
         "enabled": "是否运行定时采集。关闭后关注列表和已经采集到的内容原样保留，只是不再提交新的采集任务。",
         "min_interval_seconds": "任何关注目标允许设置的最短间隔。每隔几秒采集一次并不会得到更好的时间序列，只会把整个身份池耗在一个作者身上，让其他请求全部饿死。",
         "default_interval_seconds": "新增关注目标时，未指定间隔则使用这个值。",
@@ -190,6 +189,7 @@
       "auth": "登录、会话，以及当前登录的账号。",
       "content": "与平台无关的读取接口：传入链接或 ID 即可。",
       "downloads": "本实例保存在自己磁盘上的媒体。它只是水槽而不是中继：字节永远不会回传给调用方。",
+      "video-tasks": "用长期任务 ID 回查视频下载、转录稿和 JPEG 帧。",
       "transcriptions": "对已经保存到磁盘的视频按需生成完整文本转写。",
       "ios": "本实例提供的 iOS 快捷指令，可直接安装。",
       "setup": "首次运行：在管理员账号存在之前，只有这些接口会应答。",
@@ -198,13 +198,45 @@
       "tools": "基础能力：链接解析、签名计算与游客身份铸造。"
     },
     "op": {
+      "video_tasks_submit": {
+        "summary": "提交视频下载",
+        "description": "接受完整链接、短链或包含链接的分享文本。短链由后台 worker 展开。若 20 秒内未解析完成，请按 Retry-After 的时间重试原链接。提交成功返回长期任务 ID，重复提交同一作品的同一分 P 会沿用原任务。"
+      },
+      "video_tasks_status": {
+        "summary": "查看视频任务进度",
+        "description": "返回下载和转录阶段、已登记的材料可用性及能取得的实时进度。抽帧时会核对实际文件的指纹。"
+      },
+      "video_tasks_transcribe": {
+        "summary": "为视频任务发起转录",
+        "description": "使用任务关联的已下载视频开始或接续转录，并沿用原任务 ID。"
+      },
+      "video_tasks_retranscribe": {
+        "summary": "创建新的转录版本",
+        "description": "从保留的源视频重新转录，返回新的任务 ID，原任务的材料仍可回查。"
+      },
+      "video_tasks_transcript": {
+        "summary": "读取全文和时间分段",
+        "description": "读取完成的转录稿和时间分段。可筛选与请求窗口重叠的分段并翻页，也可返回带时间标记的 Markdown。"
+      },
+      "video_tasks_frames": {
+        "summary": "批量读取视频任务的 JPEG 帧",
+        "description": "按输入顺序返回最多六个时间点的归档 JPEG、解码后的视频帧，或对应时间点的错误。"
+      },
+      "video_tasks_frame": {
+        "summary": "读取源视频的一张 JPEG",
+        "description": "按播放时间或原始帧 ID 返回归档 JPEG。对于已下载的媒体，解码请求时间点及之后的第一帧。"
+      },
       "transcriptions_create": {
         "summary": "转写已下载的视频",
         "description": "为一个已经下载完成的视频创建或复用完整文本转写。已有结果返回 200，新建或加入仍在运行的任务返回 202。"
       },
       "transcriptions_get": {
         "summary": "读取转写结果",
-        "description": "读取持久化的全文、语言、时长、模型、来源和生命周期元数据。"
+        "description": "读取全文、时间分段、时长、模型、来源和任务状态。可按时间窗口筛选和翻页，或同时返回带时间标记的 Markdown。"
+      },
+      "transcriptions_frame": {
+        "summary": "读取转写对应视频的画面",
+        "description": "从已完成转写绑定的视频文件中返回一张 JPEG，并附上以毫秒计的实际帧时间。"
       },
       "transcriptions_cancel": {
         "summary": "取消转写任务",
@@ -252,7 +284,7 @@
       },
       "archive_get": {
         "summary": "获取单条归档作品",
-        "description": "返回本实例最后一次看到的该作品，含媒体清单。其中的 CDN 签名链接会过期，web_url 才是长期有效的部分。"
+        "description": "返回本实例最后一次看到的该作品，含媒体清单，其中的 CDN 签名链接会过期。设置 include_article 可读取收藏订阅保存的原生 Markdown 正文。"
       },
       "archive_list": {
         "summary": "检索归档内容",
@@ -422,6 +454,10 @@
         "summary": "清理重复下载",
         "description": "每个作品只保留一份，其余删除。重复下载本来就是常事——第一次失败了、镜像链接过期了、文件被淘汰了——每次尝试都会留下一条记录，其中成功的那些会在磁盘上留下同一个视频的完整副本。保留的是**仍然有文件、且最新**的那一份：最新是因为它取自最新鲜的镜像，有文件是因为如果保留一条已被淘汰的记录而删掉一条文件还在的，就会把唯一的副本删掉。只有当没有任何保留下来的记录还在用同一个目录时，该目录才会被删除——同一个作品的两次下载会落在同一个目录里，按 id 去删旧记录的路径，删掉的会是新记录刚写进去的文件。传 `dry_run` 可以先看看会删什么。"
       },
+      "downloads_create_link": {
+        "summary": "创建视频临时下载链接",
+        "description": "为有校验值的已保存视频生成临时下载链接。需要 media:read 权限。"
+      },
       "downloads_file": {
         "summary": "下载一个已存储的文件",
         "description": "把本实例已经存下来的某个文件发给浏览器。路径是从存储记录重建的——该下载自己的目录，加上一个必须出现在它文件清单里的名字——所以调用方能选的只有「哪一条记录」，而不是「读磁盘上的哪个位置」。不会发起抓取：为控制媒体容量而被清理掉的文件会返回 404，重新请求这次下载才会把它取回来。"
@@ -441,6 +477,10 @@
       "downloads_retry": {
         "summary": "重新下载",
         "description": "把一个已结束的下载重新跑一遍。这里没有断点续传，也不可能有：sidecar 写的是 `<name>.part`，每次尝试都会清空重来，而它这么设计的原因在上游——媒体 URL 是带签名且会过期的，一小时前抓到的字节没法接在一个现在返回 403 的链接后面。有效的做法是重新请求：如果本地存的镜像链接已经过期，会先重新解析这个作品拿到新的。下载还在进行时会被拒绝：卡住的下载由维护任务负责标记失败，在那之前重试只会和第一次在同一个目录里打架。"
+      },
+      "downloads_signed_file": {
+        "summary": "通过临时链接下载已保存的文件",
+        "description": "通过未过期的签名令牌获取对应的已保存文件。"
       },
       "downloads_storage": {
         "summary": "媒体存储用量",
@@ -650,6 +690,54 @@
         "summary": "停止监视一个目标",
         "description": "不再采集该目标。"
       },
+      "collection_channel_create": {
+        "summary": "添加收藏通知渠道",
+        "description": "配置可供多个收藏订阅使用的 Webhook 地址。"
+      },
+      "collection_channel_update": {
+        "summary": "编辑收藏通知渠道",
+        "description": "修改渠道名称或替换 Webhook 地址。"
+      },
+      "collection_channel_test": {
+        "summary": "测试收藏通知渠道",
+        "description": "向已保存的接收端发送测试事件。"
+      },
+      "collection_delivery_retry": {
+        "summary": "重试收藏完成通知",
+        "description": "用已保存的渠道重投同一个事件。"
+      },
+      "collection_subscription_list": {
+        "summary": "列出收藏夹订阅",
+        "description": "查看订阅、最近扫描状态和默认扫描间隔。"
+      },
+      "collection_subscription_folders": {
+        "summary": "列出登录身份的收藏夹",
+        "description": "查询所选账号的公开和私密收藏夹。"
+      },
+      "collection_subscription_preview": {
+        "summary": "预览收藏夹作品",
+        "description": "用所选身份或游客身份逐页读取当前作品。"
+      },
+      "collection_subscription_create": {
+        "summary": "订阅收藏夹",
+        "description": "保存收藏夹并安排首次扫描。第一次完整扫描会登记已有作品。"
+      },
+      "collection_subscription_detail": {
+        "summary": "查看收藏夹订阅详情",
+        "description": "返回上次完整扫描的作品和最近一次扫描的状态。"
+      },
+      "collection_subscription_update": {
+        "summary": "编辑或暂停收藏夹订阅",
+        "description": "修改登录身份、显示名称、扫描间隔或定时扫描开关。"
+      },
+      "collection_subscription_remove": {
+        "summary": "移除收藏夹订阅",
+        "description": "移除订阅及其已见作品记录。"
+      },
+      "collection_subscription_scan": {
+        "summary": "立即扫描收藏夹",
+        "description": "立即提交扫描任务。如果该收藏夹正在扫描，则返回现有任务。"
+      },
       "watchlist_list": {
         "summary": "列出被监视的目标",
         "description": "本实例定时采集的所有目标，最快到期的在前。"
@@ -722,6 +810,11 @@
     "param": {
       "action": "仅返回该动作，例如 `settings.update`。",
       "api_keys_update.key_id": "要修改的密钥。",
+      "start_ms": "时间窗口起点，单位为毫秒，包含该时刻。",
+      "end_ms": "时间窗口终点，单位为毫秒，不包含该时刻。",
+      "format": "选 markdown 时同时返回带时间标记的 Markdown。",
+      "at_ms": "从视频播放起点算起的毫秒数。",
+      "frame_id": "归档画面的原始帧 ID，与 at_ms 二选一。",
       "audit_list.before_id": "与 `before` 一起使用，填已经显示的最后一条的 ID：与它时间戳相同、排在它之后的条目也会返回，翻页时不会漏掉任何一条。",
       "audit_list.user_id": "仅返回该控制台账号的操作。",
       "authenticated": "为 true 时只返回已登录的身份，为 false 时只返回访客身份。",
@@ -737,11 +830,15 @@
       "content_id": "作品 ID。",
       "count": "每页条数。上限随平台不同：抖音最多 50，TikTok 超过 35 就会拒绝，B 站超过 20 就会拒绝。超出时返回 400 并说明上限——拒绝，而不是悄悄截短。",
       "cursor": "上一页返回的游标，首页请留空。",
+      "download_token": "用于临时访问文件的令牌。",
       "download_id": "发起下载时返回的下载 ID。",
       "downloads_list.q": "作品标题或作者（以归档中的为准）中的子串，也可以是作品 ID 的一部分。按子串匹配而非按词匹配，因此中英文行为一致。",
       "duration_bucket": "仅返回该时长区间的作品。",
       "enabled": "仅返回已启用的条目，或仅返回已暂停的。",
       "endpoint": "仅限该端点。",
+      "channel_id": "通知渠道 ID。",
+      "event_id": "完成事件 ID。",
+      "subscription_id": "收藏夹订阅 ID。",
       "entry_id": "监控列表条目 ID。",
       "explain": "把这次请求原样报告回来——已签名的 URL、请求头，以及该身份的 cookie，这样就能在本实例之外复现同一个请求。返回内容含凭据，因此需要 `identity:manage` 权限和 operator 角色，会记入审计日志，并且对没有该权限的读取者会从存储的任务结果中剔除。它隐含 `refresh`：解释一个命中缓存的响应，描述的会是本次请求根本没发出过的那一次调用。",
       "hashtag_detail.name": "仅 TikTok：话题名称，带不带 # 都可以，可代替 url 与 hashtag_id。抖音只能按 ID 查询话题。",
@@ -751,6 +848,7 @@
       "identities_list.identity_id": "只返回这一个身份，无论是否已退休。",
       "identity": "按 ID 指定用哪个身份发送，且只用这一个。用于只有该账号能看到的内容，例如用你从自己浏览器导入的 Cookie 抓取自己的私密作品。需要 identity:manage 权限；该请求永远不会由其他身份代发，也永远不会命中响应缓存。",
       "identity_id": "要操作的身份 ID。",
+      "include_article": "同时返回收藏订阅保存的原生 Markdown 正文。",
       "include_raw": "在归一化结果之外，同时返回平台自身的原始响应。",
       "include_retired": "同时列出已退休的身份。它们会为统计保留 90 天，不再持有任何 Cookie。",
       "key": "要操作的配置项，取值见列表接口。",
@@ -869,9 +967,14 @@
         "skip_existing": "当本实例已经保存过该作品的媒体时，直接返回已有的下载记录，而不重新抓取。重跑一个订阅时想要的正是这个：三条新作品，另外四十条已经在硬盘上了。",
         "url": "分享链接，或包含链接的分享文案。只会取出其中的作品 ID 使用；这里的内容不决定去连哪个主机。"
       },
+      "VideoFrameBatch": {
+        "at_ms": "毫秒级播放时间点，结果按传入顺序返回。"
+      },
+      "VideoRequest": {
+        "url": "完整视频链接、短链，或包含链接的分享文本。"
+      },
       "TranscriptionRequest": {
         "download_id": "包含源视频的下载记录 UUID。",
-        "normalize": "对数字、日期、金额等表达执行基于上下文的中文逆文本归一化。",
         "refresh": "创建新的转写记录，而不是复用已有成功结果。"
       },
       "TranscriptionDeleteRequest": {
@@ -996,6 +1099,40 @@
       "UserUpdate": {
         "password": "设置新密码，同时登出该账号的所有会话。",
         "role": "修改该账号被允许做什么。最后一个管理员不能被降级。"
+      },
+      "ChannelCreate": {
+        "name": "渠道显示名称。",
+        "url": "接收通知的 HTTP 或 HTTPS 地址。"
+      },
+      "ChannelUpdate": {
+        "name": "渠道显示名称。",
+        "url": "需要修改时填写新的接收地址。"
+      },
+      "CollectionTarget": {
+        "platform": "收藏夹所在的平台。",
+        "collection_id": "平台的数字收藏夹 ID。",
+        "identity": "使用这个登录身份读取。省略时使用游客身份。"
+      },
+      "FolderLookup": {
+        "platform": "收藏夹所在的平台。",
+        "identity": "要查找其收藏夹的登录身份。"
+      },
+      "SubscriptionCreate": {
+        "mode": "发现新作品后的处理方式。",
+        "channel_id": "可选的完成通知渠道。",
+        "platform": "收藏夹所在的平台。",
+        "collection_id": "平台的数字收藏夹 ID。",
+        "identity": "每次扫描都使用这个登录身份。省略时使用游客身份。",
+        "label": "可选的显示名称。",
+        "interval_seconds": "定时扫描间隔，单位为秒。"
+      },
+      "SubscriptionUpdate": {
+        "identity": "用于替换这条订阅原登录身份的新身份。",
+        "mode": "后续新增作品的处理方式。",
+        "channel_id": "完成通知渠道，设为 null 时关闭。",
+        "label": "可选的显示名称。",
+        "interval_seconds": "定时扫描间隔，单位为秒。",
+        "enabled": "是否启用定时扫描。"
       },
       "WatchCreate": {
         "interval_seconds": "多久跑一次。留空表示 `watchlist.default_interval_seconds`。低于 `watchlist.min_interval_seconds` 的取值会被拒绝，而不是悄悄抬到一个你没要求的数字。",

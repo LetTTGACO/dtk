@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from dtk.core.db import session_scope
 from dtk.core.types import Scope
 from dtk.db.models import MediaDownload, Transcription
-from dtk.services import transcription_progress
+from dtk.services import transcription_progress, transcriptions
 from tests.integration import test_api_support as support
 from tests.integration.test_api_support import (
     anonymous_client,
@@ -77,8 +77,6 @@ async def add_transcription(
                 state=state,
                 text=text,
                 model="test-model",
-                normalization_requested=True,
-                normalization_applied=state == "done",
                 source_name="video.mp4",
                 source_sha256="a" * 64,
                 source_bytes=100,
@@ -114,6 +112,7 @@ async def test_list_filters_and_omits_full_text(api_app, db_engine, redis_client
     row = data["items"][0]
     assert row["transcription_id"] == str(live_id)
     assert "text" not in row
+    assert "segments" not in row
     assert row["progress"]["progress_percent"] == 25
     # Grows with the job and the list never shows it; only the detail read does.
     assert "partial_text" not in row["progress"]
@@ -121,6 +120,34 @@ async def test_list_filters_and_omits_full_text(api_app, db_engine, redis_client
     async with anonymous_client(api_app) as caller:
         detail = await caller.get(f"/api/v1/transcriptions/{live_id}", headers={"X-API-Key": key})
     assert envelope(detail)["data"]["progress"]["partial_text"] == "provisional words"
+
+
+async def test_read_returns_persisted_timed_segments_with_the_full_text(
+    api_app, db_engine, redis_client
+):
+    download_id = await add_download()
+    transcription_id = await add_transcription(download_id, state="running")
+    key = await transcription_key(Scope.TRANSCRIPTION_READ)
+    url = f"/api/v1/transcriptions/{transcription_id}"
+    headers = {"X-API-Key": key}
+    segments = [{"start_ms": 250, "end_ms": 1200, "text": "complete transcript"}]
+
+    async with anonymous_client(api_app) as caller:
+        running = await caller.get(url, headers=headers)
+        assert envelope(running)["data"]["segments"] == []
+        async with session_scope() as session:
+            applied = await transcriptions.apply_result(
+                session,
+                transcription_id,
+                {"text": "complete transcript", "segments": segments, "duration_ms": 1500},
+            )
+        assert applied
+        detail = await caller.get(url, headers=headers)
+
+    data = envelope(detail)["data"]
+    assert data["state"] == "done"
+    assert data["text"] == "complete transcript"
+    assert data["segments"] == segments
 
 
 async def test_read_scope_cannot_delete_records(api_app, db_engine, redis_client):

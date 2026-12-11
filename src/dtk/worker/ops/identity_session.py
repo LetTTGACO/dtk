@@ -38,9 +38,11 @@ from sqlalchemy import update
 
 from dtk.core.errors import InvalidParam
 from dtk.core.logging import get_logger
+from dtk.core.types import Platform
 from dtk.db.models import Identity
 from dtk.ops import pipeline, probes
 from dtk.ops.masking import mask_url
+from dtk.platforms.douyin.endpoints import ACCOUNT_SESSION
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,6 +64,8 @@ async def run(
         session, deps.cipher, identity_id=identity_id, pool=deps.pool
     )
     endpoint = probes.SESSION_CHECKS.get(identity.platform)
+    if identity.platform is Platform.DOUYIN and params.get("verify_account") is True:
+        endpoint = ACCOUNT_SESSION
     if endpoint is None:
         raise InvalidParam(
             "this platform has no session check",

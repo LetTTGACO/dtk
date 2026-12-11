@@ -78,6 +78,7 @@ class DouyinAPIEndpoints:
     # and does not establish a login. The measurement is in
     # dtk.ops.probes.read_session.
     QUERY_USER: Final = f"{DOUYIN_DOMAIN}/aweme/v1/web/query/user/"
+    USER_SELF: Final = f"{DOUYIN_DOMAIN}/aweme/v1/web/user/profile/self/"
 
     # Post base
     BASE_AWEME: Final = f"{DOUYIN_DOMAIN}/aweme/v1/web/aweme/"
@@ -238,6 +239,7 @@ AUTHOR_BOOKMARKS: Final = "douyin.author_bookmarks"
 COLLECTION_POSTS: Final = "douyin.collection_posts"
 MIX_POSTS: Final = "douyin.mix_posts"
 SESSION_CHECK: Final = "douyin.session_check"
+ACCOUNT_SESSION: Final = "douyin.account_session"
 RELATED_POSTS: Final = "douyin.related_posts"
 MUSIC_DETAIL: Final = "douyin.music_detail"
 MUSIC_POSTS: Final = "douyin.music_posts"
@@ -271,6 +273,20 @@ ENDPOINTS: Final = EndpointTable.of(
         build=session_check_params,
         risk_weight=1.0,
         summary="Which uid the platform binds to the caller's own client",
+    ),
+    EndpointSpec(
+        name=ACCOUNT_SESSION,
+        path=DouyinAPIEndpoints.USER_SELF,
+        required=(),
+        build=session_check_params,
+        risk_weight=1.0,
+        headers=(
+            (
+                "Referer",
+                f"{DouyinAPIEndpoints.DOUYIN_DOMAIN}/user/self?showTab=favorite_collection",
+            ),
+        ),
+        summary="The caller's signed-in account profile",
     ),
     EndpointSpec(
         name=CONTENT_DETAIL,

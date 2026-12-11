@@ -150,9 +150,6 @@
         "channels": "Where alerts are delivered: a list of channel descriptors, each with a type, a url and a language.",
         "language": "Language for alert text, for channels that do not specify their own."
       },
-      "system": {
-        "check_updates": "Whether the console may ask GitHub, once a day, whether a newer release exists. The request is made by the operator's browser, never by this server, and it is on by default."
-      },
       "security.request_proxy": "Whether a caller may pass ?proxy= to route their request through their own egress. 'deny' refuses the parameter, 'public' allows only publicly routable addresses, and 'any' also allows loopback and private ranges - which lets anyone holding an API key reach this server's own network.",
       "api.public_endpoints": "Endpoints this instance serves without an API key, each written as '<METHOD> <path>' exactly as the API document shows it, for example 'GET /api/v1/{{platform}}/video'. Empty means everything needs a credential, which is the default. Admin, authentication and setup endpoints can never be opened, whatever is listed here.",
       "archive.enabled": "Keep parsed posts and authors in the database after the task result expires. With this off the instance keeps only its logs and metric history, and a post you parsed today cannot be looked up tomorrow.",
@@ -167,6 +164,8 @@
         "mirror_max_age_seconds": "How old an archived media link may be before a download re-parses the post to get fresh ones. Signed CDN links expire within hours; 0 always re-parses, which costs one request from the identity pool."
       },
       "watchlist": {
+        "collection_default_interval_seconds": "Default scan interval in seconds for a new collection subscription.",
+        "collection_min_interval_seconds": "Shortest scan interval in seconds for a collection subscription.",
         "enabled": "Run scheduled collection. Turning it off leaves the entries and everything they have collected alone; it simply stops submitting runs.",
         "min_interval_seconds": "Shortest interval any watched target may be given. A target collected every few seconds does not produce a better time series - it spends the whole identity pool on one author and starves everything else.",
         "default_interval_seconds": "Interval a newly watched target gets when none is specified.",
@@ -190,6 +189,7 @@
       "auth": "Signing in, sessions, and the account you are signed in as.",
       "content": "Platform-agnostic reads: hand any of these a link or an id.",
       "downloads": "Media this instance has stored on its own disk. A sink, never a relay: bytes are never streamed back to a caller.",
+      "video-tasks": "Long-lived references for downloaded videos, transcripts and JPEG frames.",
       "transcriptions": "On-demand whole-text transcription of videos already stored on disk.",
       "ios": "The iOS Shortcut this instance serves, ready to install.",
       "setup": "First-run: the only endpoints that answer before an administrator exists.",
@@ -198,13 +198,45 @@
       "tools": "Building blocks: link parsing, signing and guest identity minting."
     },
     "op": {
+      "video_tasks_submit": {
+        "summary": "Submit a video for download",
+        "description": "Accepts a full or short video URL, including pasted share text. The worker follows short links and the response contains the durable task ID. If expansion exceeds 20 seconds, retry the same link after the Retry-After interval. Submit the same video and part to resume an existing task."
+      },
+      "video_tasks_status": {
+        "summary": "Read the status of a video task",
+        "description": "Reports download and transcription states, stored material availability and live progress when available. Frame requests verify the file fingerprint when decoding."
+      },
+      "video_tasks_transcribe": {
+        "summary": "Transcribe a video task",
+        "description": "Starts or resumes transcription of the task's downloaded source and keeps the existing task ID."
+      },
+      "video_tasks_retranscribe": {
+        "summary": "Start a new transcription revision",
+        "description": "Retranscribes the retained source under a new task ID and keeps the previous materials available."
+      },
+      "video_tasks_transcript": {
+        "summary": "Read the full transcript and timed segments",
+        "description": "Reads the completed transcript and timed segments. Optionally select overlapping segments by time, page through them, or include timestamped Markdown."
+      },
+      "video_tasks_frames": {
+        "summary": "Read multiple JPEG frames from a video task",
+        "description": "Returns up to six archived JPEGs or decoded video frames in input order. Each time can return its own error."
+      },
+      "video_tasks_frame": {
+        "summary": "Read one JPEG from the task's source",
+        "description": "Returns an archived JPEG by playback time or original frame ID. For downloaded media, decodes the first frame at or after the requested time."
+      },
       "transcriptions_create": {
         "summary": "Transcribe a downloaded video",
         "description": "Creates or reuses a whole-text transcription for a completed downloaded video. Existing results return 200; new or joined work returns 202 while running."
       },
       "transcriptions_get": {
         "summary": "Read a transcription",
-        "description": "Reads the durable text, language, duration, model, source and lifecycle metadata."
+        "description": "Reads full text, timed segments, duration, model, source and lifecycle metadata. Optional time bounds and paging select segments, and format=markdown adds timestamped Markdown."
+      },
+      "transcriptions_frame": {
+        "summary": "Read a frame from the transcription's source video",
+        "description": "Returns one JPEG from the video file bound to the completed transcription, with the actual frame time in milliseconds."
       },
       "transcriptions_cancel": {
         "summary": "Cancel a transcription",
@@ -252,7 +284,7 @@
       },
       "archive_get": {
         "summary": "One archived post",
-        "description": "One post as this instance last saw it, media manifest included. The signed CDN links inside it expire; the web URL is the part that survives."
+        "description": "One post as this instance last saw it, media manifest included. The signed CDN links inside it expire. Set include_article to read original Markdown saved by a collection subscription."
       },
       "archive_list": {
         "summary": "Search the archive",
@@ -422,6 +454,10 @@
         "summary": "Remove duplicate downloads",
         "description": "Keeps one copy of each post and removes the rest. Re-downloading is a normal thing to do - the first attempt failed, the mirrors went stale, the file was evicted - and each attempt leaves a row, with the successful ones leaving a complete second copy of the same video. The newest copy that still has its files is kept: newest because it came from the freshest mirrors, still-present because keeping an evicted row over a present one would delete the only copy there is. A directory is removed only when no surviving row shares it - two downloads of one post land in the same directory, so deleting the older row's path by id would delete the file the newer one just wrote. Send `dry_run` to see what would go."
       },
+      "downloads_create_link": {
+        "summary": "Create a temporary video download link",
+        "description": "Issue a short-lived URL for a stored video with a checksum. Requires media:read."
+      },
       "downloads_file": {
         "summary": "Download one stored file",
         "description": "Serve one file this instance has already stored, to a browser. The path is rebuilt from the stored record - the download's own directory plus a name that has to appear in its file list - so the only thing a caller chooses is which record, never where on the disk to read. Nothing is fetched: files evicted to stay under the media ceiling answer 404, and asking for the download again is what restores them."
@@ -441,6 +477,10 @@
       "downloads_retry": {
         "summary": "Try a download again",
         "description": "Starts a settled download over. There is no resume and there could not usefully be one: the sidecar writes to `<name>.part` and truncates it on every attempt, and it is built that way because media URLs are signed and expire - bytes fetched an hour ago cannot be continued against a link that now answers 403. Asking again is what works, and it re-parses the post for fresh mirrors first when the stored ones have gone stale. Refused while the download is still running: a stuck one is failed by the maintenance pass, and until then a second attempt would only race the first into the same directory."
+      },
+      "downloads_signed_file": {
+        "summary": "Download a stored file using a temporary link",
+        "description": "Serve the stored file named by an unexpired signed token."
       },
       "downloads_storage": {
         "summary": "Media storage usage",
@@ -650,6 +690,54 @@
         "summary": "Stop watching a target",
         "description": "Stop collecting this target."
       },
+      "collection_channel_create": {
+        "summary": "Add a collection notification channel",
+        "description": "Save a reusable Webhook destination for collection completion events."
+      },
+      "collection_channel_update": {
+        "summary": "Edit a collection notification channel",
+        "description": "Rename a channel or replace its Webhook destination."
+      },
+      "collection_channel_test": {
+        "summary": "Test a collection notification channel",
+        "description": "Send a synthetic test event to the saved receiver."
+      },
+      "collection_delivery_retry": {
+        "summary": "Retry a collection completion notification",
+        "description": "Schedule another attempt for the same event using its saved channel."
+      },
+      "collection_subscription_list": {
+        "summary": "List collection subscriptions",
+        "description": "Show the subscriptions, their recent scan status, and the configured scan interval defaults."
+      },
+      "collection_subscription_folders": {
+        "summary": "List a logged-in identity's collections",
+        "description": "Queue a lookup of the selected account's public and private folders."
+      },
+      "collection_subscription_preview": {
+        "summary": "Read all works in a collection",
+        "description": "Queue a read across every page using the selected identity, or as a guest."
+      },
+      "collection_subscription_create": {
+        "summary": "Subscribe to a collection",
+        "description": "Save the collection and mark its first scheduled scan due. The first complete scan records the baseline."
+      },
+      "collection_subscription_detail": {
+        "summary": "Read a subscription and its last complete scan",
+        "description": "Return the last complete set of works together with the status of the newest scan."
+      },
+      "collection_subscription_update": {
+        "summary": "Edit or pause a collection subscription",
+        "description": "Change the identity, display name, scan interval, or whether scheduled scans run."
+      },
+      "collection_subscription_remove": {
+        "summary": "Remove a collection subscription",
+        "description": "Remove the subscription and its discovery history."
+      },
+      "collection_subscription_scan": {
+        "summary": "Scan a collection now",
+        "description": "Queue a scan immediately or return the task for the scan already in progress."
+      },
       "watchlist_list": {
         "summary": "List watched targets",
         "description": "Every target this instance collects on a timer, soonest due first."
@@ -722,6 +810,11 @@
     "param": {
       "action": "Only this action, such as `settings.update`.",
       "api_keys_update.key_id": "The key to change.",
+      "start_ms": "Window start in milliseconds, inclusive.",
+      "end_ms": "Window end in milliseconds, exclusive.",
+      "format": "Use markdown to include a timestamped Markdown rendition.",
+      "at_ms": "Milliseconds from the video's playback start.",
+      "frame_id": "Original archived frame ID, used in place of at_ms.",
       "audit_list.before_id": "With `before`, the id of the last entry already shown: entries that share its timestamp and sort after it are included, so a page boundary drops nothing.",
       "audit_list.user_id": "Only what this console account did.",
       "authenticated": "Only logged-in identities (true), or only guests (false).",
@@ -737,11 +830,15 @@
       "content_id": "The post id.",
       "count": "Items per page. The ceiling depends on the platform: Douyin serves up to 50, TikTok refuses more than 35, Bilibili more than 20. Above it this is a 400 naming the maximum, rejected rather than shortened.",
       "cursor": "Opaque cursor from the previous page; omit for the first page.",
+      "download_token": "Temporary file access token.",
       "download_id": "The download id returned when it was started.",
       "downloads_list.q": "Substring of the post's title or author, as the archive holds them, or of its content id. Matched as a substring rather than by word, so it behaves the same in Chinese as in English.",
       "duration_bucket": "Only posts in this length class.",
       "enabled": "Only enabled entries, or only paused ones.",
       "endpoint": "Only this endpoint.",
+      "channel_id": "The notification channel ID.",
+      "event_id": "The completion event ID.",
+      "subscription_id": "The subscription ID.",
       "entry_id": "The watchlist entry id.",
       "explain": "Return the request as it went out - the signed URL, the headers and the identity's cookie jar - so it can be replayed outside this instance. The answer contains a credential, so it needs `identity:manage` and an operator role, it is written to the audit log, and it is stripped from the stored task result for any reader without that scope. Implies `refresh`: an explanation of a cached answer would describe a call this request did not make.",
       "hashtag_detail.name": "TikTok only: the hashtag's name, with or without the '#', as an alternative to url and hashtag_id. Douyin looks a hashtag up by its id alone.",
@@ -751,6 +848,7 @@
       "identities_list.identity_id": "Only this identity, retired or not.",
       "identity": "Send the request as this identity and no other, by id. For content only that account can see, such as your own private posts, fetched with a jar you imported from your own browser. Requires identity:manage; the request is never served from another identity and never from the response cache.",
       "identity_id": "The identity to act on.",
+      "include_article": "Include original Markdown saved by a collection subscription.",
       "include_raw": "Also return the platform's own untouched payload alongside the normalized record.",
       "include_retired": "Also list retired identities. They are kept for 90 days for their statistics and hold no cookies.",
       "key": "The setting to act on, as shown by the list endpoint.",
@@ -869,9 +967,14 @@
         "skip_existing": "Return the existing download instead of fetching the post again, when this instance already holds its media. What re-running a feed wants: three new posts and forty already on disk.",
         "url": "A share link, or the share text with one inside it. Only the post id it yields is used; nothing here decides which host gets contacted."
       },
+      "VideoFrameBatch": {
+        "at_ms": "Playback times in milliseconds, in the order to return them."
+      },
+      "VideoRequest": {
+        "url": "Full or short video URL, or pasted share text containing one."
+      },
       "TranscriptionRequest": {
         "download_id": "Download UUID containing the source video.",
-        "normalize": "Apply contextual Chinese inverse text normalization to numbers, dates, amounts and similar expressions.",
         "refresh": "Create a new transcription instead of reusing a completed match."
       },
       "TranscriptionDeleteRequest": {
@@ -996,6 +1099,40 @@
       "UserUpdate": {
         "password": "Set a new password, signing every session for that account out.",
         "role": "Change what the account may do. The last administrator cannot be demoted."
+      },
+      "ChannelCreate": {
+        "name": "The display name of the channel.",
+        "url": "The HTTP or HTTPS receiver URL."
+      },
+      "ChannelUpdate": {
+        "name": "The display name of the channel.",
+        "url": "The new receiver URL, if changing it."
+      },
+      "CollectionTarget": {
+        "platform": "The platform hosting the collection.",
+        "collection_id": "The numeric platform collection ID.",
+        "identity": "Use this logged-in identity, or read as a guest if omitted."
+      },
+      "FolderLookup": {
+        "platform": "The platform hosting the collection.",
+        "identity": "The logged-in identity whose folders to list."
+      },
+      "SubscriptionCreate": {
+        "mode": "What to do with newly discovered works.",
+        "channel_id": "The optional completion channel.",
+        "platform": "The platform hosting the collection.",
+        "collection_id": "The numeric platform collection ID.",
+        "identity": "Use this logged-in identity for each scan, or scan as a guest if omitted.",
+        "label": "An optional display name.",
+        "interval_seconds": "The time between scheduled scans, in seconds."
+      },
+      "SubscriptionUpdate": {
+        "identity": "A replacement logged-in identity for this subscription.",
+        "mode": "What to do with future discoveries.",
+        "channel_id": "The completion channel, or null to stop sending.",
+        "label": "An optional display name.",
+        "interval_seconds": "The time between scheduled scans, in seconds.",
+        "enabled": "Whether to run scheduled scans."
       },
       "WatchCreate": {
         "interval_seconds": "How often to run it. Omitted means `watchlist.default_interval_seconds`. Anything under `watchlist.min_interval_seconds` is refused rather than silently raised to a number you did not ask for.",

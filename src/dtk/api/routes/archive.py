@@ -51,7 +51,7 @@ from dtk.core.types import (
     Scope,
 )
 from dtk.db.models import ArchivedContent
-from dtk.services import archive, collections, downloads, transcriptions
+from dtk.services import archive, collection_articles, collections, downloads, transcriptions
 
 log = get_logger(__name__)
 
@@ -798,6 +798,7 @@ async def get_archived(
     request: Request,
     platform: str = Path(description="douyin, tiktok or bilibili."),
     content_id: str = Path(max_length=64, description="The post id."),
+    include_article: bool = Query(default=False, description="Include saved article Markdown."),
     principal: Principal = Depends(enforce_rate_limit),
 ) -> Any:
     """One post as this instance last saw it.
@@ -807,12 +808,16 @@ async def get_archived(
     The stored record, media manifest included. The signed CDN links inside it
     expire; `web_url` is the part that survives. `stored` and `collections`
     as the list endpoint reports them.
+
+    - `include_article` - include original Markdown saved by a collection subscription, if present.
     """
     principal.require(Scope.ARCHIVE_READ)
     row = await archive.get(request.state.db, platform, content_id)
     if row is None:
         raise NotFound("this instance has not archived that post")
     [described] = await _described(request, principal, [row])
+    if include_article:
+        described["article"] = collection_articles.saved(row)
     return ok(request, described)
 
 

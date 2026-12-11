@@ -30,34 +30,6 @@
 
 </div>
 
-## 💖 赞助商
-
-这些赞助商已付费放置在这里，**Douyin_TikTok_Download_API** 项目将永远免费且开源。如果您希望成为该项目的赞助商，请查看我的 [GitHub 赞助商页面](https://github.com/sponsors/evil0ctal)。
-
-<div align="center">
-    <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_logo" target="_blank" rel="sponsored noopener">
-        <img src="https://tikhub.io/logo.jpeg" width="100" alt="TikHub.io - 全球社交媒体数据与 API 市场"/>
-    </a>
-    <h2>
-        <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_name" target="_blank" rel="sponsored noopener"><b>TikHub.io</b></a>
-    </h2>
-    <p>你的一站式社交媒体数据与 API 市场</p>
-    <p>
-        为抖音、小红书、TikTok、Instagram、YouTube、Twitter 等平台提供专业数据方案。<br>
-        实时数据 · 灵活接口 · 无缝集成 · 有竞争力的价格与折扣
-    </p>
-    <p>
-        在 TikHub.io 市场买卖定制 API、服务与社交媒体解决方案，<br>
-        加入一个由开发者、企业与内容创作者组成的活跃生态。
-    </p>
-    <p><em>多家全球领先的红人营销与社交媒体情报平台正在使用</em></p>
-    <p>
-        <a href="https://www.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_cta" target="_blank" rel="sponsored noopener"><b>→ 前往 TikHub.io</b></a>
-        &nbsp;·&nbsp;
-        <a href="https://api.tikhub.io/?utm_source=douyin_tiktok_download_api&amp;utm_medium=referral&amp;utm_campaign=sponsor&amp;utm_content=readme_docs" target="_blank" rel="sponsored noopener">API 文档</a>
-    </p>
-</div>
-
 ## 🧩 REER —— 逆向工程交流论坛
 
 <div align="center">
@@ -256,18 +228,15 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 
 ## 🎙 语音转文字，在你自己的机器上
 
-下载下来的视频可以就地转成文字。FunASR 模型——Paraformer 识别语音、FSMN-VAD 找出哪里有人在
-说话、CT-Transformer 补标点——运行在一个没有任何网络出口的边车里，音频不会离开这台主机，也不调用
-任何外部接口。
+DTK 用 FSMN-VAD 找出有说话的片段，用 SenseVoiceSmall 在本机转写。转写容器放在隔离网络中。
 
 - **在哪用：** 控制台的 **视频转写** 页面、每个已完成下载上的 **转写视频** 按钮、
   **资料库**（单个已存作品，或一次转写选中的一批）、`POST /api/v1/transcriptions`，
   或者 MCP 工具 `transcribe_video`
-- **得到什么：** 每个视频一整段文字，数字写成阿拉伯数字，可以导出 `.txt`
-- **多快：** 一段 3 分 13 秒的视频，两个 CPU 核用了 3.7 秒；不需要 GPU
-- **擅长什么：** 普通话。模型是通用中文模型，其他语言效果差
+- **得到什么：** 每个视频一份纯文本转写，可以导出 `.txt`
+- **支持语种：** 普通话、粤语、英语、日语和韩语
 
-默认关闭。一键安装脚本会询问，然后下载约 500 MB 的模型，并逐个文件校验 SHA-256；手动安装见
+默认关闭。一键安装脚本会询问，然后下载约 242 MB 的模型，并逐个文件校验 SHA-256；手动安装见
 [准备 FunASR ONNX 模型](./documents/zh/18-funasr-models.md)和
 [把已存的视频转成文字](./documents/zh/08-downloads-and-library.md#把已存的视频转成文字)。
 
@@ -303,7 +272,7 @@ https://space.bilibili.com/2
 | 签名 | a_bogus / X-Bogus / X-Gnarly / X-Dynosaur / WBI，纯 Python 实现 |
 | 身份铸造 | CloakBrowser 无头浏览器，单独一个容器，通过 HTTP 调用；B 站游客身份直接走 HTTP，不需要浏览器 |
 | 下载器 | Go 1.23，只用标准库，静态编译进 scratch 镜像 |
-| 转写 | FunASR ONNX（Paraformer、FSMN-VAD、CT-Transformer），离线，跑在没有网络出口的容器里 |
+| 转写 | FunASR ONNX（SenseVoiceSmall、FSMN-VAD），离线，跑在没有网络出口的容器里 |
 | 鉴权 | argon2id 口令哈希 · API Key + 作用域 |
 | 对外协议 | REST（OpenAPI）· MCP（streamable-http）· CLI |
 | 工程 | uv · ruff · mypy · pytest · Docker Compose |
@@ -492,10 +461,6 @@ docker compose -p dtk -f docker/compose.yml up -d
 
 ## 🔄 更新到新版本
 
-控制台会替你留意：`system.check_updates` 默认开着，登录后如果有新版本会弹一次，
-每 24 小时最多一次。那个请求是**你的浏览器**发给 GitHub 的，服务器不会往外发任何东西
-——所以它不会告诉任何人你这台实例存在。气人的话在设置里关掉。
-
 用脚本装的，在安装目录里一条命令：
 
 ```bash
@@ -600,32 +565,6 @@ English documentation: [`documents/README.md`](./documents/README.md)
 - 分发副本时保留协议全文和 [NOTICE](./NOTICE) 文件（版权声明就在里面）
 - 在你改动过的文件里说明改了什么
 - 接受它不提供任何担保
-
-### 作者的一个请求
-
-这个项目是免费送出去的，它能一直免费是因为有赞助商，而不是因为向用户收费。
-**如果你靠它赚到了钱，请考虑也赞助一下，而不是只拿。**
-
-这是一个请求，不是协议条款——Apache 2.0 允许商业用途，上面这段话不会把这项权利收回去。
-
-## ☕️ 赞赏作者
-
-上面的赞助商付的是**项目**的钱；这一节是给**维护它的人**的，完全自愿。
-
-| 网络 | 地址 |
-|---|---|
-| Solana | `HvtkxmDERbNXfCoojpdFAYN5mSWowjpXgedsG9eF7y9z` |
-| Tron (TRC20) | `TQwSM2vjcnrdRU7gY7KNp2tCgMnK33azkT` |
-| Ethereum (ERC20) | `0x2f210FdfD981B59eC130370E5b1Aa8A6a06fb5Ad` |
-| BNB Smart Chain (BEP20) | `0x2f210FdfD981B59eC130370E5b1Aa8A6a06fb5Ad` |
-| Bitcoin | `bc1q785j55cxlnjqe8lkwy8cq57t8t9vn3ak9tlsfy` |
-
-这些网络都支持常见的主流代币。**TRC20 或 Solana 上的 USDT** 最方便接收，手续费也最低。
-
-> **只能按地址所属的网络转账。** 转错链的资产任何人都无法找回。
-> 以太坊和 BNB Smart Chain 共用同一个地址是正常的：两者都是 EVM 链，由同一把私钥控制。
-
-也可以走 [GitHub Sponsors](https://github.com/sponsors/evil0ctal)。
 
 ### 你需要自己负责的部分
 

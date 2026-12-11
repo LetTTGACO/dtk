@@ -267,6 +267,7 @@ class Scheduler:
         guests_first = login is LoginNeed.NONE and self._guests_first(platform)
         passes: tuple[bool | None, ...] = {
             LoginNeed.NONE: (False, True) if guests_first else (None,),
+            LoginNeed.GUEST_ONLY: (False,),
             LoginNeed.PREFERRED: (True, None),
             LoginNeed.REQUIRED: (True,),
         }[login]

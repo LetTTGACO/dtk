@@ -17,12 +17,10 @@ import {
 import shell from '@/components/shell.module.css'
 import { apiGet, apiPost, isApiError, type ApiError } from '@/lib/api'
 import { paths } from '@/lib/endpoints'
+import { PROJECT_LICENSE, PROJECT_REPO } from '@/lib/project'
 import { SESSION_KEY, useApiMutation, useSession } from '@/hooks'
 
 import styles from './login.module.css'
-
-/** Where the source lives. The same address the About page links to. */
-const REPO = 'https://github.com/Evil0ctal/Douyin_TikTok_Download_API'
 
 interface Credentials {
   username: string
@@ -132,7 +130,7 @@ export default function Login() {
                 <strong>{t('console:login.demo.title')}</strong>
                 <span>{t('console:login.demo.body')}</span>
                 <a
-                  href="https://github.com/Evil0ctal/Douyin_TikTok_Download_API"
+                  href={PROJECT_REPO}
                   target="_blank"
                   rel="noreferrer noopener"
                 >
@@ -204,16 +202,16 @@ export default function Login() {
               so linking it here would land a signed-out reader back on this
               screen, which is the one place they already were. */}
           <div className={styles.footer}>
-            <a href={REPO} target="_blank" rel="noreferrer noopener">
+            <a href={PROJECT_REPO} target="_blank" rel="noreferrer noopener">
               <ExternalIcon size={11} />
               {t('console:login.source')}
             </a>
-            <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer noopener">
+            <a href={PROJECT_LICENSE} target="_blank" rel="noreferrer noopener">
               <ExternalIcon size={11} />
               {t('console:about.link.license')}
             </a>
             <span className="u-muted">
-              {t('console:about.copyright', { year: new Date().getFullYear() })}
+              {t('console:about.copyright')}
             </span>
           </div>
         </div>

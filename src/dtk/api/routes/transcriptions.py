@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import uuid
 from dataclasses import asdict
-from typing import Any, Final
+from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from dtk.api.deps import Principal, enforce_rate_limit
 from dtk.api.routes.openapi import ASYNC_RESPONSES, I18N_KEY
@@ -22,14 +24,21 @@ from dtk.api.routes.support import (
     resolve_wait,
 )
 from dtk.core.config import BootstrapSettings
-from dtk.core.errors import NotConfigured, NotFound
+from dtk.core.errors import InvalidParam, NotConfigured, NotFound, RateLimited, TranscriberDown
 from dtk.core.types import Platform, Scope, TranscriptionState, UserRole
+from dtk.db.models import MediaDownload, Transcription
 from dtk.services import (
     downloads,
     tasks,
     transcription_progress,
     transcription_requests,
     transcriptions,
+)
+from dtk.transcriber import (
+    TranscriberBusy,
+    TranscriberClient,
+    TranscriberFrameNotFound,
+    TranscriberUnavailable,
 )
 
 router = APIRouter(prefix="/api/v1/transcriptions", tags=["transcriptions"])
@@ -44,6 +53,20 @@ READ_SCOPES: Final[tuple[Scope, ...]] = (Scope.TRANSCRIPTION_READ, Scope.TRANSCR
 READ_ROLE: Final[UserRole] = UserRole.VIEWER
 
 
+class TranscriptRead(BaseModel):
+    start_ms: int | None = Field(
+        default=None, ge=0, le=2**53 - 1, description="Window start in ms."
+    )
+    end_ms: int | None = Field(default=None, gt=0, le=2**53 - 1, description="Window end in ms.")
+    limit: int | None = Field(default=None, ge=1, le=200, description="Segments per page.")
+    offset: int | None = Field(
+        default=None, ge=0, le=2**53 - 1, description="Matching segments to skip."
+    )
+    format: Literal["json", "markdown"] = Field(
+        default="json", description="Use markdown to include a timestamped Markdown rendition."
+    )
+
+
 def may_read(principal: Principal) -> bool:
     """Whether this caller could open a transcription the listings link to.
 
@@ -54,17 +77,16 @@ def may_read(principal: Principal) -> bool:
     return principal.permits(*READ_SCOPES) and ROLE_RANK[principal.role] >= ROLE_RANK[READ_ROLE]
 
 
-def _configured(request: Request) -> BootstrapSettings:
-    settings: BootstrapSettings = request.app.state.settings
+def ensure_transcriber(request: Request) -> None:
+    ensure_transcriber_configured(request.app.state.settings)
+
+
+def ensure_transcriber_configured(settings: BootstrapSettings) -> None:
     if not settings.transcriber_url:
         raise NotConfigured(
             "this instance has no transcriber; start the transcriber compose profile "
             "and set DTK_TRANSCRIBER_URL"
         )
-    transcriptions.validate_normalization_failure_policy(
-        settings.transcriber_normalization_failure_policy
-    )
-    return settings
 
 
 async def _waited(request: Request, row: Any, seconds: float, reused: str | None) -> Any:
@@ -119,14 +141,12 @@ async def start_transcription(
 ) -> Any:
     """Create or reuse a whole-text transcription for a completed downloaded video."""
     principal.require(Scope.TRANSCRIPTION_WRITE)
-    settings = _configured(request)
+    ensure_transcriber(request)
     wait_seconds = resolve_wait(request, wait)
     started = await transcription_requests.start(
         request.state.db,
         config=request.app.state.config,
-        normalization_failure_policy=settings.transcriber_normalization_failure_policy,
         download_id=body.download_id,
-        normalize=body.normalize,
         refresh=body.refresh,
         requested_by=principal.api_key_id,
         is_demo=principal.role is UserRole.DEMO,
@@ -210,10 +230,11 @@ async def delete_transcriptions(
 )
 async def get_transcription(
     request: Request,
+    options: Annotated[TranscriptRead, Query()],
     transcription_id: uuid.UUID = TRANSCRIPTION_ID,
     _principal: Principal = Depends(guard(scopes=READ_SCOPES, min_role=READ_ROLE)),
 ) -> Any:
-    """Read durable text, duration, model, normalization, source and lifecycle metadata."""
+    """Read durable text, duration, model, source and lifecycle metadata."""
     row = await transcriptions.get(request.state.db, transcription_id)
     if row is None:
         raise NotFound("no such transcription")
@@ -222,11 +243,107 @@ async def get_transcription(
     return ok(
         request,
         {
-            **transcriptions.as_dict(row),
+            **transcriptions.read(row, **options.model_dump()),
             "post": titles.get((row.platform, row.content_id)),
             "progress": asdict(progress) if progress else None,
         },
     )
+
+
+@router.get(
+    "/{transcription_id}/frame",
+    summary="Read a frame from the transcription's source video",
+    response_class=Response,
+    openapi_extra={I18N_KEY: "transcriptions_frame"},
+    responses={
+        200: {
+            "description": "The first decoded frame at or after the requested time.",
+            "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}},
+            "headers": {
+                "X-DTK-Actual-Ms": {"schema": {"type": "integer"}},
+                "X-DTK-Download-Id": {"schema": {"type": "string", "format": "uuid"}},
+                "X-DTK-Part": {
+                    "description": "Bilibili part number.",
+                    "schema": {"type": "integer"},
+                },
+            },
+        },
+    },
+)
+async def get_transcription_frame(
+    request: Request,
+    transcription_id: uuid.UUID = TRANSCRIPTION_ID,
+    at_ms: int = Query(
+        ge=0, le=2**53 - 1, description="Milliseconds from the video's playback start."
+    ),
+    principal: Principal = Depends(guard(scopes=READ_SCOPES, min_role=READ_ROLE)),
+) -> Response:
+    """Read one JPEG from the exact file recorded by the completed transcript."""
+    principal.require(Scope.MEDIA_READ)
+    db = request.state.db
+    row = await transcriptions.get(db, transcription_id)
+    if row is None:
+        raise NotFound("no such transcription")
+    download = await downloads.get(db, row.download_id) if row.download_id is not None else None
+    source = transcript_source(row, download)
+    assert download is not None
+    return await frame_response(request, download, source, at_ms)
+
+
+def transcript_source(row: Transcription, download: MediaDownload | None) -> dict[str, Any]:
+    if row.state != "done":
+        raise InvalidParam("the transcription must be complete before reading a frame")
+    if (
+        download is None
+        or download.id != row.download_id
+        or download.files_removed_at is not None
+        or download.state not in ("done", "partial")
+    ):
+        raise NotFound("the transcription's source video is no longer available")
+    if not any(
+        isinstance(file, dict)
+        and file.get("kind") == "video"
+        and file.get("state") == "done"
+        and file.get("name") == row.source_name
+        and file.get("sha256") == row.source_sha256
+        for file in download.files or []
+    ):
+        raise NotFound("the available download no longer matches the transcription's source video")
+
+    return {"name": row.source_name, "sha256": row.source_sha256, "bytes": row.source_bytes}
+
+
+async def frame_response(
+    request: Request, download: MediaDownload, source: dict[str, Any], at_ms: int
+) -> Response:
+    ensure_transcriber(request)
+    settings: BootstrapSettings = request.app.state.settings
+    client = TranscriberClient(settings.transcriber_url, token=settings.transcriber_token)
+    try:
+        jpeg, actual_ms = await client.frame(
+            f"{download.directory}/{source['name']}",
+            sha256=source["sha256"],
+            size=source["bytes"],
+            at_ms=at_ms,
+        )
+    except TranscriberFrameNotFound as exc:
+        raise NotFound(str(exc)) from None
+    except TranscriberBusy as exc:
+        raise RateLimited(str(exc)) from None
+    except TranscriberUnavailable as exc:
+        raise TranscriberDown(str(exc)) from None
+    finally:
+        await client.aclose()
+
+    headers = {
+        "X-DTK-Actual-Ms": str(actual_ms),
+        "X-DTK-Download-Id": str(download.id),
+        "X-DTK-Source-SHA256": source["sha256"],
+        "Cache-Control": "private, no-store",
+    }
+    if download.platform == Platform.BILIBILI.value:
+        headers["X-DTK-Part"] = str(download.part or 1)
+    return Response(jpeg, media_type="image/jpeg", headers=headers)
 
 
 @router.delete(
@@ -255,8 +372,6 @@ async def cancel_transcription(
     await request.state.db.refresh(row)
     settings: BootstrapSettings = request.app.state.settings
     if settings.transcriber_url:
-        from dtk.transcriber import TranscriberClient
-
         client = TranscriberClient(
             settings.transcriber_url,
             token=settings.transcriber_token,

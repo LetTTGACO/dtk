@@ -268,9 +268,9 @@ Note what this is not: the server does not proxy media on demand. Saving a file 
 
 ## Turning a stored video into text
 
-A finished download's video can be transcribed on this machine. The `transcriber` sidecar runs FunASR models — Paraformer to recognise the speech, FSMN-VAD to find where someone is speaking, CT-Transformer to put the punctuation back — and it sits on a network with no route out, so the audio never leaves the host. It is optional and off by default: [the transcriber profile](./02-installation.md#the-optional-profiles) turns it on, and [Preparing the FunASR ONNX models](./18-funasr-models.md) gets the ~500 MB of models it needs. The guided installer does both if you say yes to transcription.
+A stored video can be transcribed locally with the optional [transcriber profile](./02-installation.md#the-optional-profiles). FSMN-VAD finds speech segments, then SenseVoiceSmall detects the language and transcribes each segment. The [model guide](./18-funasr-models.md) covers preparing the approximately 242 MB of model files.
 
-Know what it is for before you queue a hundred: the models are the general **Mandarin** ones, so Chinese speech comes out well and other languages poorly. The result is **one whole text per video** — no timestamps, no speaker labels. A Bilibili download is transcribed exactly like a Douyin or TikTok one; for a video in several parts, it is the part that download stored — the first, unless you downloaded another.
+SenseVoiceSmall supports Mandarin, Cantonese, English, Japanese and Korean. DTK returns one plain-text transcript per downloaded video or Bilibili part.
 
 ### Starting one
 
@@ -282,11 +282,11 @@ Know what it is for before you queue a hundred: the models are the general **Man
 
 The download has to be finished and its video still on disk. One the size ceiling evicted is refused with a message saying so: download it again, then transcribe.
 
-Asking twice is cheap. A finished transcription of the same file is handed back (`200`, with `reused` saying so), and one already running is joined (`202`) rather than started again. `refresh: true` forces a new one. `normalize` (on by default) rewrites spoken numbers as digits; if that last step fails, `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` decides whether you get the text without it (`fallback`, the default) or a failed transcription (`fail`).
+A repeat request for the same download and model returns the stored transcript (`200`, with `reused`) or joins the running job (`202`). Use `refresh: true` to create a new transcription after the previous one has finished.
 
 ### The Transcriptions page
 
-`/transcriptions`, in the same **Content** group, lists every transcription newest first with its state, a preview of the text, the video's duration, the model and whether numbers were normalised. A running one shows its stage — Decoding audio, Finding speech, Recognising speech, Adding punctuation, Writing numbers as digits — and its details drawer shows the text recognised so far, marked provisional until punctuation and numbers are applied at the end. A finished one can be exported as a `.txt`.
+`/transcriptions` lists each job's state, text preview, video duration and model. While it runs, the detail drawer shows the current stage and the text recognised so far. A finished transcript can be exported as `.txt`.
 
 The list pages 100 at a time and searches the text, the post's title and its id; its filters and the open drawer are kept in the address (`/transcriptions?id=<transcription id>`). A transcript's drawer links to the download it was made from and to the post in the Library. While the transcriber is off — the default — the Transcribe buttons are disabled and say how to turn it on, and so does this page when it is empty.
 
@@ -294,7 +294,7 @@ The list pages 100 at a time and searches the text, the post's title and its id;
 
 ### What it costs
 
-CPU, and only while a job runs: the models stay loaded at about 750 MiB, and a job keeps two cores busy. Measured on 2026-10-16, a 3 min 13 s clip took 3.7 seconds on two cores to itself. Sharing those cores with the browser container while it mints identities is slower — see [When transcription and the browser share a host](./02-installation.md#when-transcription-and-the-browser-share-a-host).
+The models stay resident in memory. Transcription uses the CPU and can slow down while the browser container mints identities. See [When transcription and the browser share a host](./02-installation.md#when-transcription-and-the-browser-share-a-host).
 
 The sidecar runs one job at a time (`DTK_TRANSCRIBER_WORKERS`) with eight waiting (`DTK_TRANSCRIBER_QUEUE`); past that a transcription is marked failed with the reason, and starting it again later is the fix. Transcriptions also count against the worker queue's ceiling like downloads do, so a bulk run can answer `QUEUE_FULL` before it reaches the sidecar.
 
@@ -458,6 +458,47 @@ Three different switches, in increasing order of scope:
 **Remove** deletes the schedule and nothing else. Everything already collected stays in the archive and in the snapshot history — deleting the instruction is not a request to delete what it produced.
 
 Changing, pausing, adding and removing entries all require the **operator** role or higher. Viewing the list only needs a signed-in console session.
+
+## Subscribe to a public Bilibili collection
+
+In the DTK console, open **Subscriptions → Collections → Subscribe to collection** and select **Bilibili**.
+
+### Find by UID or profile URL
+
+1. In the Bilibili profile's space privacy settings, enable **公开我的收藏** (show my favourites publicly). The profile owner controls this setting.
+2. In DTK, choose **Find by UID or profile URL**, enter the Bilibili UID or `https://space.bilibili.com/<UID>`, and select **Find collection**.
+3. Choose the public collection and check the preview. Select **Next**, set the scan interval and what to do with new works, then select **Confirm subscription**.
+
+### Find by collection ID when the profile list is empty
+
+1. Open the public collection on Bilibili. In a `favlist?fid=<collection ID>` URL, copy the digits after `fid=`. In a `list/ml<collection ID>` URL, copy the digits after `ml`.
+2. In DTK, choose **Find by collection ID**, paste the digits, and select **Find collection**. Check the preview before confirming the subscription.
+
+The profile privacy setting controls whether guests can find the collection through the profile list. Guests can read a public collection directly by ID even with that setting off.
+
+## Subscribe to a private Douyin or Bilibili collection
+
+1. In DTK's **Identity pool**, import the login for an account with access to the collection.
+2. Open **Subscriptions → Collections → Subscribe to collection**, select the platform, choose **Use a signed-in identity (includes private collections)**, and pick the identity.
+3. Choose the collection from the account's folders, check the preview, and confirm the subscription. Later scans use the same identity.
+
+When a login expires, import a new session in the identity pool, then open **Edit** on the subscription and select the replacement identity. The subscription keeps the works it has already recorded and its scan baseline. Viewing subscriptions that use a signed-in identity requires the operator role or higher.
+
+## Collection notifications and reading saved material
+
+In **Subscriptions → Collections**, choose a processing mode and a notification channel for the collection. The first complete scan records the works already in the collection. When a later scan finds a new work, DTK processes it according to the selected mode and sends a JSON webhook to the channel at the corresponding stage.
+
+| Mode | When DTK sends the notification | `event` |
+| --- | --- | --- |
+| Monitor only | A new work is found | `collection.item.discovered` |
+| Download automatically | The media download completes | `collection.download.completed` |
+| Download and transcribe | The video transcription completes | `collection.transcript.completed` |
+
+For a public Douyin article, both download modes save the original Markdown and send `collection.download.completed` with `content_kind=article` after saving. A receiver can read the article with `GET /api/v1/archive/douyin/{content_id}?include_article=true`. Download and transcribe can also report `transcription_status=skipped_image_album` for an album or `no_text` for a video.
+
+`subscription_id` identifies the DTK collection subscription, `collection_id` identifies the collection on the platform, and `content_id` identifies the work. The `task_id` in a video completion notification is the durable DTK video task ID. Use `GET /api/v1/video-tasks/{task_id}` for status and `GET /api/v1/video-tasks/{task_id}/transcript` for the completed transcript. Use `GET /api/v1/video-tasks/{task_id}/frame?at_ms=<milliseconds>` to read a JPEG when the source is available.
+
+The request carries the same `event_id` in its JSON body and the `X-DTK-Event-ID` header. DTK reuses this ID on delivery retries so receivers can deduplicate. The subscription detail shows processing and notification status and lets you retry a failed notification.
 
 ## Settings reference
 

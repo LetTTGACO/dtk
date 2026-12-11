@@ -44,7 +44,7 @@ and Simplified Chinese and the two say the same thing.
 
 - [Quick start](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/01-quickstart.md): The stack running on one host, an administrator account, and one link parsed — from the console and from `curl`.
 - [Installation and deployment](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/02-installation.md): The compose file service by service, every `DTK_*` variable, profiles, reverse proxies, upgrading, running without Docker, and mirrors for installing from mainland China.
-- [Configuration reference](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/03-configuration.md): The two configuration layers and all 65 settings, with defaults and when to change them.
+- [Configuration reference](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/03-configuration.md): The two configuration layers and runtime settings, with defaults and when to change them.
 - [Security](https://github.com/Evil0ctal/Douyin_TikTok_Download_API/blob/main/documents/en/15-security.md): What the instance protects, what you are responsible for, and what to do before you expose a port.
 
 ## Understand it

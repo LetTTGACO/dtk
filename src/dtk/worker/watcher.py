@@ -39,7 +39,7 @@ from dtk.core.logging import get_logger
 from dtk.core.types import TaskState
 from dtk.db.models import Task as TaskRow
 from dtk.ops import capacity
-from dtk.services import tasks, watchlist
+from dtk.services import collection_subscriptions, tasks, watchlist
 
 log = get_logger(__name__)
 
@@ -52,6 +52,9 @@ class WatcherConfig:
     #: late a run can be, and a shorter tick would be a query per second for a
     #: table that changes hourly.
     interval_seconds: float = 60.0
+    #: Dispatch collection scans on a shorter tick so their seconds-scale
+    #: offsets do not get rounded to the ordinary watchlist's minute tick.
+    collection_interval_seconds: float = 1.0
     #: How often to queue an availability recheck. Six hours, because the pass
     #: itself only verifies `archive.recheck_batch` posts and the question it
     #: answers - has this been deleted - moves on the scale of days.
@@ -101,10 +104,7 @@ class Watcher:
         # platform is backed off before it is considered for another run.
         await self.reconcile(report)
 
-        verdict = capacity.evaluate(
-            warn_percent=float(config.get("capacity.warn_percent")),
-            hard_stop_percent=float(config.get("capacity.hard_stop_percent")),
-        )
+        verdict = self._capacity(config)
         if verdict.paused:
             # Nothing is waiting on this. Standing down is the whole point of
             # the guard, and the alert has already been raised by maintenance.
@@ -170,6 +170,24 @@ class Watcher:
                 batch=batch,
             )
         return report
+
+    async def tick_collections(self) -> None:
+        config = self._config()
+        if not bool(config.get("watchlist.enabled")) or self._capacity(config).paused:
+            return
+        async with self._session_factory() as session:
+            queued = await collection_subscriptions.queue_due(
+                session, limit=int(config.get("watchlist.batch_size"))
+            )
+        for task_id in queued:
+            await tasks.enqueue(task_id, endpoint=collection_subscriptions.SCAN_ENDPOINT)
+
+    @staticmethod
+    def _capacity(config: Any) -> capacity.CapacityReport:
+        return capacity.evaluate(
+            warn_percent=float(config.get("capacity.warn_percent")),
+            hard_stop_percent=float(config.get("capacity.hard_stop_percent")),
+        )
 
     async def queue_availability(self, report: WatcherReport, config: Any) -> None:
         """Queue a recheck pass, at most one every few hours.

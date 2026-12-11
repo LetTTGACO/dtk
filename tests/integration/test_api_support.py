@@ -51,6 +51,13 @@ API_TEST_REDIS_DB = 9
 
 #: Cleared before every test, children first so foreign keys stay satisfied.
 TABLES = (
+    "video_task_archive_frames",
+    "video_task_archives",
+    "video_tasks",
+    "collection_processing",
+    "collection_subscription_items",
+    "collection_subscriptions",
+    "collection_channels",
     "collection_items",
     "collections",
     "watchlist",

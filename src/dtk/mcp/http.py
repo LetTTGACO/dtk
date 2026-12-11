@@ -40,12 +40,11 @@ from dtk.core.types import PLATFORM_READ_SCOPES, Platform, Scope
 from dtk.identity.pool import IdentityPool
 from dtk.mcp.context import EndpointHealth, McpContext, PoolSnapshot
 from dtk.mcp.gateway import (
-    ServiceDownloadGateway,
     ServiceHistoryReader,
     ServicePoolReporter,
     ServiceTaskGateway,
-    ServiceTranscriptionGateway,
 )
+from dtk.mcp.materials import ServiceMaterials
 from dtk.mcp.server import build_server
 
 log = get_logger(__name__)
@@ -60,6 +59,7 @@ DEFAULT_PATH: Final = "/mcp"
 #: scope" first and the resolved platform second.
 READ_SCOPES: Final[tuple[Scope, ...]] = (
     *PLATFORM_READ_SCOPES,
+    Scope.ARCHIVE_READ,
     Scope.MEDIA_READ,
     Scope.MEDIA_WRITE,
     Scope.TRANSCRIPTION_READ,
@@ -143,20 +143,7 @@ def app_context(app: FastAPI) -> McpContext:
         tasks=ServiceTaskGateway(),
         pool=_DeferredPoolReporter(reporter),
         history=ServiceHistoryReader(),
-        downloads=ServiceDownloadGateway(
-            lambda: app.state.config,
-            downloader_configured=bool(app.state.settings.downloader_url),
-        ),
-        transcriptions=(
-            ServiceTranscriptionGateway(
-                lambda: app.state.config,
-                normalization_failure_policy=(
-                    app.state.settings.transcriber_normalization_failure_policy
-                ),
-            )
-            if bool(app.state.settings.transcriber_url)
-            else None
-        ),
+        materials=ServiceMaterials(app.state.settings, lambda: app.state.config),
         config=lambda: app.state.config,
         authorize=authorize_platform,
     )
@@ -205,13 +192,18 @@ class ApiKeyGuard:
         # bodies decide the same way.
         if not has_scope(principal, self._scopes):
             raise ForbiddenScope(
-                "this credential lacks read access to any platform",
+                "this credential lacks a scope accepted by the MCP endpoint",
                 details=principal.denial(scopes=self._scopes),
             )
         await enforce_rate_limit(request, principal)
         # The tool bodies re-check the platform they were actually asked for, and
         # they find the caller here rather than resolving the key a second time.
         request.state.principal = principal
+        # Persist last_used_at and release the authentication connection before
+        # a tool opens its own session or waits for a worker.
+        session = getattr(request.state, "db", None)
+        if session is not None:
+            await session.commit()
 
 
 def _has_api_key(request: Request) -> bool:

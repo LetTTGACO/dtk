@@ -12,6 +12,7 @@ import {
   Disclosure,
   EmptyState,
   ErrorCodeBadge,
+  IdentitySelect,
   InfoIcon,
   Input,
   Select,
@@ -21,7 +22,7 @@ import {
   useErrorInfo,
   type AuthorTarget,
   type PostTarget,
-  type SelectOption,
+  type IdentitySelectRow,
 } from '@/components'
 import { useApiQuery, useFormatters, usePlatformInSentence, useSession } from '@/hooks'
 import type { DecodedParameter } from '@/components'
@@ -105,18 +106,6 @@ interface EndpointHealthRow {
 function circuitOf(row: EndpointHealthRow): CircuitState {
   if (row.circuit) return row.circuit
   return row.circuit_open ? 'open' : 'closed'
-}
-
-/** Only the fields the picker needs; the Identities page owns the full shape. */
-interface IdentityOption {
-  id: string
-  platform: string
-  state: IdentityState
-  source: 'minted' | 'imported'
-  authenticated: boolean
-  proxy_label?: string | null
-  /** The operator's note, which is how they tell their logins apart. */
-  note?: string | null
 }
 
 type PoolCounts = Record<IdentityState, number>
@@ -800,7 +789,7 @@ export default function Playground() {
    * parameter, so a failure here leaves the picker empty rather than raising -
    * the rest of the page works without it.
    */
-  const identities = useApiQuery<IdentityOption[]>({
+  const identities = useApiQuery<IdentitySelectRow[]>({
     key: ['admin', 'identities', 'picker'],
     path: paths.identities.list,
     params: { limit: 200 },
@@ -1051,41 +1040,6 @@ export default function Playground() {
     ? poolFor(system.data?.pool, result.platform)
     : poolFor(system.data?.pool, null)
 
-  /**
-   * Identities this call could actually be pinned to: the right platform, and
-   * not retired - retirement wipes the jar, so a retired identity has nothing
-   * left to send as. The state and the "logged in" marker travel in the label
-   * because choosing between accounts is what this control is for.
-   */
-  const identityOptions: SelectOption[] = useMemo(() => {
-    const rows = (identities.data ?? []).filter(
-      (row) =>
-        row.state !== 'retired' && (!endpoint.platformScoped || row.platform === platform),
-    )
-    return [
-      { value: '', label: t('playground.identityAuto') },
-      ...rows.map((row) => ({
-        value: row.id,
-        label: [
-          // First when there is one: it is what the operator wrote to tell
-          // their logins apart, and an id is read only to confirm it.
-          ...(row.note ? [row.note] : []),
-          // Whole. Two identities sharing their first eight characters is
-          // unlikely and picking the wrong one because of it is silent, and
-          // an <option> is one of the few places with no hover and no copy
-          // button to fall back on.
-          row.id,
-          // In words, as the Identities page shows them: the raw `active` and
-          // `minted` sat beside a translated "logged in" in the same label.
-          t(`common:state.identity.${row.state}`, { defaultValue: row.state }),
-          row.authenticated
-            ? t('playground.identityLoggedIn')
-            : t(`identity.source.${row.source}`, { defaultValue: row.source }),
-        ].join(' · '),
-      })),
-    ]
-  }, [identities.data, endpoint.platformScoped, platform, t])
-
   const normalized = result?.ok ? stripRaw(result.data) : null
   const raw = result?.ok ? pickRaw(result.data) : null
   const cursor = result?.ok ? nextCursor(result.data) : null
@@ -1141,14 +1095,15 @@ export default function Playground() {
 
     if (param.name === IDENTITY_PARAM.name) {
       return (
-        <Select
+        <IdentitySelect
           key={param.name}
           label={<span className="u-mono">{param.name}</span>}
           description={description}
           required={required}
           error={fieldErrors[param.name]}
           value={permitted ? valueOf(param) : ''}
-          options={identityOptions}
+          identities={identities.data}
+          platform={poolPlatform}
           disabled={!permitted}
           onChange={(event) => {
             setValue(param.name, event.target.value)

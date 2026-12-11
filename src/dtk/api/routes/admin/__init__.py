@@ -22,6 +22,7 @@ from fastapi import APIRouter
 from dtk.api.routes.admin import (
     access,
     api_keys,
+    collection_subscriptions,
     demo,
     health,
     identities,
@@ -46,5 +47,6 @@ router.include_router(access.router)
 router.include_router(logs.router)
 router.include_router(maintenance.router)
 router.include_router(watchlist.router)
+router.include_router(collection_subscriptions.router)
 
 __all__ = ["router"]

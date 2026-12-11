@@ -69,7 +69,6 @@ const GROUP_ORDER = [
   'api',
   'security',
   'notify',
-  'system',
 ] as const
 
 const KNOWN_GROUPS: ReadonlySet<string> = new Set(GROUP_ORDER)
@@ -93,7 +92,7 @@ const ELSEWHERE: ReadonlySet<string> = new Set(['sched', 'pool'])
  * key still finds where to change it.
  */
 interface Destination {
-  id: 'demo' | 'notifications' | 'endpointAccess' | 'system'
+  id: 'demo' | 'notifications' | 'endpointAccess'
   /** A console route, or an anchor on this page. */
   href: string
 }
@@ -105,7 +104,6 @@ const MANAGED: ReadonlyArray<{ match: (key: string) => boolean; to: Destination 
     match: (key) => key === 'api.public_endpoints',
     to: { id: 'endpointAccess', href: '/endpoint-access' },
   },
-  { match: (key) => key === 'system.check_updates', to: { id: 'system', href: '/system' } },
 ]
 
 function managedBy(key: string): Destination | null {

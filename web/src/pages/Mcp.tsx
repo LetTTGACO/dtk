@@ -42,7 +42,10 @@ const TOOLS = [
   'pool_status',
   'download_media',
   'transcribe_video',
-  'get_task_result',
+  'get_task',
+  'get_transcript',
+  'get_frames',
+  'get_article',
 ] as const
 
 type ClientId = 'claudeCode' | 'claudeDesktop' | 'codex' | 'cherry' | 'generic' | 'stdio'

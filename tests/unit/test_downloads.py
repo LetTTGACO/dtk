@@ -145,7 +145,9 @@ class TestJobPayload:
             last_seen_at=datetime.now(UTC),
             media={"video": {"url": "https://v9-v2-mps-cdn.douyinvod.com/x/v.mp4"}},
         )
-        download = SimpleNamespace(id=uuid.uuid4(), part=None)
+        download = SimpleNamespace(
+            id=uuid.uuid4(), part=None, directory=downloads.directory_of(content)
+        )
         plan = downloads.plan_for(content, max_file_bytes=MB)
         payload = downloads.job_payload(download, content, plan)
 
@@ -162,7 +164,9 @@ class TestJobPayload:
         """#831: the CDN serves a video only with the fetching session's
         tt_chain_token. Whatever else the jar holds stays on this side."""
         content = self._tiktok_post()
-        download = SimpleNamespace(id=uuid.uuid4(), part=None)
+        download = SimpleNamespace(
+            id=uuid.uuid4(), part=None, directory=downloads.directory_of(content)
+        )
         plan = downloads.plan_for(content, max_file_bytes=MB)
         jar = {"tt_chain_token": "chain-value", "sessionid": "login-value", "msToken": "m"}
         payload = downloads.job_payload(
@@ -178,7 +182,9 @@ class TestJobPayload:
 
     def test_a_name_off_the_list_is_dropped_even_if_handed_in(self):
         content = self._tiktok_post()
-        download = SimpleNamespace(id=uuid.uuid4(), part=None)
+        download = SimpleNamespace(
+            id=uuid.uuid4(), part=None, directory=downloads.directory_of(content)
+        )
         plan = downloads.plan_for(content, max_file_bytes=MB)
         payload = downloads.job_payload(
             download,
@@ -191,7 +197,9 @@ class TestJobPayload:
     def test_a_douyin_job_carries_no_cookie_whatever_it_is_handed(self):
         content = SimpleNamespace(**{**vars(self._tiktok_post()), "platform": "douyin"})
         content.media = {"video": {"url": "https://v9-v2-mps-cdn.douyinvod.com/x/v.mp4"}}
-        download = SimpleNamespace(id=uuid.uuid4(), part=None)
+        download = SimpleNamespace(
+            id=uuid.uuid4(), part=None, directory=downloads.directory_of(content)
+        )
         plan = downloads.plan_for(content, max_file_bytes=MB)
         payload = downloads.job_payload(
             download,
@@ -241,7 +249,8 @@ class TestJobPayload:
             "bilibili/_pending/BV1xx411c7mD-p3"
         )
 
-    def test_the_sidecar_is_told_the_part_s_directory_and_number(self):
+    @pytest.mark.parametrize("revision", ["", "-r" + "a" * 32])
+    def test_the_sidecar_is_told_the_part_s_directory_and_number(self, revision):
         """It names the directory from `content_id`, so a part has to be spelt
         there exactly as `directory_of` spells it."""
         content = SimpleNamespace(
@@ -262,11 +271,13 @@ class TestJobPayload:
             last_seen_at=datetime.now(UTC),
             media={"video": {"url": "https://upos-sz-mirrorcos.bilivideo.com/x/v.mp4"}},
         )
-        download = SimpleNamespace(id=uuid.uuid4(), part=3)
+        download = SimpleNamespace(
+            id=uuid.uuid4(), part=3, directory=downloads.directory_of(content, 3) + revision
+        )
         plan = downloads.plan_for(content, max_file_bytes=MB)
         payload = downloads.job_payload(download, content, plan)
 
-        assert payload["content_id"] == "BV1xx411c7mD-p3"
+        assert payload["content_id"] == "BV1xx411c7mD-p3" + revision
         assert payload["meta"]["part"] == 3
         assert payload["meta"]["content_id"] == "BV1xx411c7mD"
 

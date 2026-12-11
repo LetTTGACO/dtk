@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
 import { useSession } from '@/hooks'
+import { PROJECT_REPO } from '@/lib/project'
 
 import { ExternalIcon, InfoIcon } from './Icons'
 import styles from './shell.module.css'
@@ -18,8 +19,6 @@ import styles from './shell.module.css'
  * never turns the feature on.
  */
 
-const REPO = 'https://github.com/Evil0ctal/Douyin_TikTok_Download_API'
-
 export function DemoNotice() {
   const { t } = useTranslation('console')
   const session = useSession()
@@ -32,7 +31,7 @@ export function DemoNotice() {
       <span>
         <strong>{t('demo.banner.title')}</strong> {t('demo.banner.body')}
       </span>
-      <a href={REPO} target="_blank" rel="noreferrer noopener">
+      <a href={PROJECT_REPO} target="_blank" rel="noreferrer noopener">
         <ExternalIcon size={12} />
         {t('demo.banner.deploy')}
       </a>

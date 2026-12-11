@@ -57,12 +57,8 @@ README 里用一段话说的是同一件事，这是有意为之。项目的立�
 
 - **它不是平台给你的许可。** Apache-2.0 是作者就作者的代码给出的授权，它对抖音、
   TikTok 和 B 站的服务条款只字未提，也无从提起。
-- **它不是技术支持合同。** 没有人欠你一个回复；下文"获取帮助、报告问题与赞助"
+- **它不是技术支持合同。** 没有人欠你一个回复；下文"获取帮助与报告问题"
   一节说明什么方式是有效的。
-
-作者在商用许可之外附了一个请求——如果你靠它赚到了钱，请考虑也赞助一下，而不是
-只拿。这段话写在 README 里，也显示在控制台的"关于"页上，并明确标注为请求、与协议
-条款分开，因为把两者混在一起会既夸大协议、又弱化请求。你拒绝它不需要付出任何代价。
 
 ## 账号、Cookie 与封号风险
 
@@ -398,8 +394,6 @@ docker manifest inspect timescale/timescaledb-ha:pg17 | grep architecture
 
 | 外发请求 | 默认 | 说明 |
 | --- | --- | --- |
-| 更新检查 | `system.check_updates` 为 `true` | 控制台由**你的浏览器**向 GitHub releases API 发起检查——登录后每天一次，以及你点「立即检查」时——永远不是服务端发的，所以它不携带任何关于这套部署的信息。断网环境里请关掉 |
-| 赞助商 Logo | 由你自己的实例提供 | 本地的一份 16 KB 副本，这样打开控制台不会告诉第三方你的部署存在 |
 | 地理探测 | 铸造时通过身份的代理访问 `ipinfo.io` | 把 `DTK_BROWSER_GEO_PROBE_URL` 设为空即可关闭 |
 | 任务回调 | `security.enable_task_webhook` 为 `false` | 即使开启，回调地址也必须是 `https`，而且不能解析到私有地址或回环地址，因为调用方自带的回调 URL 是最典型的请求伪造入口 |
 
@@ -456,11 +450,7 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 就是为跑在你自己控制的机器上而设计的，而那也是你的 `DTK_SECRET_KEY`、你的身份和你的
 代理唯一该待的地方。
 
-如果你宁愿买数据也不想自己跑爬虫，本项目的赞助商 [TikHub.io](https://www.tikhub.io/)
-在商业售卖托管的社交数据 API。那是一项付费的第三方服务，在这里作为赞助商披露、在
-控制台里也如实标注；它不由本项目运营，本项目也不对它作任何担保。
-
-## 获取帮助、报告问题与赞助
+## 获取帮助与报告问题
 
 ### 怎么获得支持？
 
@@ -491,16 +481,6 @@ git clone https://github.com/Evil0ctal/Douyin_TikTok_Download_API.git
 有两类情况特别值得报告，因为它们通常意味着平台变了、而不是你配错了：
 `UPSTREAM_CHANGED`，以及 Logs 页上出现的 `signature.refused` 或 `signature.rejected`
 规则名。
-
-### 怎么赞助这个项目？
-
-可以通过 [GitHub Sponsors](https://github.com/sponsors/evil0ctal)。Solana、Tron (TRC20)、
-Ethereum (ERC20)、BNB Smart Chain (BEP20) 和 Bitcoin 的加密货币地址列在 README 和
-控制台的"关于"页上——请从那里复制，不要从别处，并且**只能按地址所属的网络转账**，
-因为转错链的资产任何人都无法找回。
-
-赞助**项目**（README 和控制台里的 Logo 位）与支持**维护它的人**是两回事；README 把
-它们分成两节，正是为此。
 
 ## 术语表
 

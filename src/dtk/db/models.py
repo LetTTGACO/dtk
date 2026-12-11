@@ -37,6 +37,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -730,7 +731,7 @@ class MediaDownload(Base):
 
 
 class Transcription(Base):
-    """A durable whole-text transcription of one downloaded video."""
+    """A durable transcription with timed speech segments for one downloaded video."""
 
     __tablename__ = "transcriptions"
     __table_args__ = (
@@ -738,11 +739,7 @@ class Transcription(Base):
             "state IN ('queued','running','done','failed','cancelled')",
             name="ck_transcriptions_state",
         ),
-        CheckConstraint(
-            "normalization_failure_policy IS NULL OR "
-            "normalization_failure_policy IN ('fallback','fail')",
-            name="ck_transcriptions_normalization_failure_policy",
-        ),
+        CheckConstraint("jsonb_typeof(segments) = 'array'", name="ck_transcriptions_segments"),
         Index("ix_transcriptions_download", "download_id", text("created_at DESC")),
         Index("ix_transcriptions_created", text("created_at DESC")),
         Index("ix_transcriptions_platform_state", "platform", "state"),
@@ -752,9 +749,6 @@ class Transcription(Base):
             "download_id",
             "source_sha256",
             "model",
-            "normalization_requested",
-            text("COALESCE(normalizer, '')"),
-            text("COALESCE(normalization_failure_policy, '')"),
             unique=True,
             postgresql_where=text("state IN ('queued', 'running')"),
         ),
@@ -770,11 +764,9 @@ class Transcription(Base):
     content_id: Mapped[str] = mapped_column(Text)
     state: Mapped[str] = mapped_column(Text, server_default=text("'queued'"))
     model: Mapped[str] = mapped_column(Text)
-    normalization_requested: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    normalization_applied: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    normalizer: Mapped[str | None] = mapped_column(Text, nullable=True)
-    normalization_failure_policy: Mapped[str | None] = mapped_column(Text, nullable=True)
-    normalization_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    segments: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     text: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     source_name: Mapped[str] = mapped_column(Text)
@@ -791,6 +783,82 @@ class Transcription(Base):
 
     def __repr__(self) -> str:
         return _repr("Transcription", id=self.id, state=self.state, download_id=self.download_id)
+
+
+class VideoTask(Base):
+    """A public reference to one downloaded video and its transcript."""
+
+    __tablename__ = "video_tasks"
+    __table_args__ = (
+        UniqueConstraint(
+            "platform", "content_id", "part", "revision", name="uq_video_tasks_revision"
+        ),
+        CheckConstraint("part >= 1", name="ck_video_tasks_part"),
+        CheckConstraint("revision >= 1", name="ck_video_tasks_revision"),
+        Index("ix_video_tasks_previous", "previous_task_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, server_default=_NEW_UUID
+    )
+    platform: Mapped[str] = mapped_column(Text)
+    content_id: Mapped[str] = mapped_column(Text)
+    part: Mapped[int] = mapped_column(Integer)
+    revision: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # Keep the original references even if an operator deletes the underlying
+    # material through the existing API. Its absence is visible on status reads.
+    download_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    previous_task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_UTC_NOW)
+
+
+class VideoTaskArchive(Base):
+    """Preserved video materials, readable even without the source video."""
+
+    __tablename__ = "video_task_archives"
+    __table_args__ = (
+        CheckConstraint(
+            "public_id IN (CAST(id AS TEXT), replace(CAST(id AS TEXT), '-', ''))",
+            name="ck_video_task_archives_public_id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    public_id: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str | None] = mapped_column(Text)
+    content_id: Mapped[str | None] = mapped_column(Text)
+    part: Mapped[int | None] = mapped_column(Integer)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    transcript_json: Mapped[bytes | None] = mapped_column(LargeBinary)
+    transcript_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    original_status: Mapped[str] = mapped_column(Text, server_default=text("'completed'"))
+    snapshot_sha256: Mapped[str] = mapped_column(Text)
+    original_download_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    retained_source_sha256: Mapped[str | None] = mapped_column(Text)
+    download_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("media_downloads.id", ondelete="SET NULL")
+    )
+
+
+class VideoTaskArchiveFrame(Base):
+    """An original saved JPEG and its playback timestamps."""
+
+    __tablename__ = "video_task_archive_frames"
+    __table_args__ = (
+        Index("ix_video_archive_frames_requested", "task_id", "requested_ms"),
+        Index("ix_video_archive_frames_actual", "task_id", "actual_ms"),
+    )
+
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("video_task_archives.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    requested_ms: Mapped[int] = mapped_column(BigInteger)
+    actual_ms: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(Text)
+    jpeg: Mapped[bytes] = mapped_column(LargeBinary)
 
 
 class WatchlistEntry(Base):
@@ -971,6 +1039,104 @@ class CollectionItem(Base):
         return _repr("CollectionItem", collection_id=self.collection_id, content_id=self.content_id)
 
 
+class CollectionChannel(Base):
+    __tablename__ = "collection_channels"
+    __table_args__ = (Index("ix_collection_channels_name", text("lower(name)"), unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(Text)
+    url_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
+
+    def __repr__(self) -> str:
+        return _repr("CollectionChannel", id=self.id)
+
+
+class CollectionSubscription(Base):
+    """A recurring observation of one platform collection."""
+
+    __tablename__ = "collection_subscriptions"
+    __table_args__ = (
+        Index("ix_collection_subscriptions_target", "platform", "collection_id", unique=True),
+        Index("ix_collection_subscriptions_due", "next_run_at", postgresql_where=text("enabled")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    platform: Mapped[str] = mapped_column(Text)
+    collection_id: Mapped[str] = mapped_column(Text)
+    # Keep the pin after a retired identity is purged so its history stays private.
+    identity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    label: Mapped[str | None] = mapped_column(Text)
+    interval_seconds: Mapped[int] = mapped_column(Integer)
+    mode: Mapped[str] = mapped_column(Text, server_default=text("'watch'"))
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("collection_channels.id"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    baseline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    new_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class CollectionSubscriptionItem(Base):
+    """One membership discovery, retained even after the work leaves the folder."""
+
+    __tablename__ = "collection_subscription_items"
+
+    subscription_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("collection_subscriptions.id", ondelete="CASCADE"), primary_key=True
+    )
+    content_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    in_baseline: Mapped[bool] = mapped_column(Boolean)
+
+
+class CollectionProcessing(Base):
+    """Durable follow-up work and one completion event for a discovered item."""
+
+    __tablename__ = "collection_processing"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["subscription_id", "content_id"],
+            [
+                "collection_subscription_items.subscription_id",
+                "collection_subscription_items.content_id",
+            ],
+            ondelete="CASCADE",
+        ),
+        Index("ix_collection_processing_discovery", "subscription_id", "content_id", unique=True),
+        Index(
+            "ix_collection_processing_due",
+            "next_run_at",
+            postgresql_where=text("state NOT IN ('done', 'failed')"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    subscription_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    content_id: Mapped[str] = mapped_column(Text)
+    content_kind: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    web_url: Mapped[str] = mapped_column(Text)
+    mode: Mapped[str] = mapped_column(Text)
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("collection_channels.id"))
+    state: Mapped[str] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    failed_stage: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_UTC_NOW)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    video_task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    download_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    transcription_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    transcription_status: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_UTC_NOW)
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 #: Every table this module defines, in dependency order. Used by the backup
 #: command and by the tests that compare the ORM against the first migration.
 TABLE_NAMES: Final[tuple[str, ...]] = (
@@ -989,9 +1155,16 @@ TABLE_NAMES: Final[tuple[str, ...]] = (
     "archived_contents",
     "media_downloads",
     "transcriptions",
+    "video_tasks",
+    "video_task_archives",
+    "video_task_archive_frames",
     "watchlist",
     "collections",
     "collection_items",
+    "collection_channels",
+    "collection_subscriptions",
+    "collection_subscription_items",
+    "collection_processing",
 )
 
 #: Values the corresponding text columns accept, kept beside the models so a
@@ -1018,7 +1191,11 @@ __all__ = [
     "ApiKey",
     "AuditLog",
     "Collection",
+    "CollectionChannel",
     "CollectionItem",
+    "CollectionProcessing",
+    "CollectionSubscription",
+    "CollectionSubscriptionItem",
     "ContentSnapshot",
     "Identity",
     "IdentityEvent",
@@ -1029,5 +1206,8 @@ __all__ = [
     "SettingsVersion",
     "Task",
     "User",
+    "VideoTask",
+    "VideoTaskArchive",
+    "VideoTaskArchiveFrame",
     "WatchlistEntry",
 ]

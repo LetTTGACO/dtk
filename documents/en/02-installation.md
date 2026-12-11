@@ -75,8 +75,8 @@ what you are putting back, and it is worth reading before you choose.
 | Linux, macOS or WSL2 host | Nothing in the stack is platform-specific, but the browser container wants a lot of memory and is happiest on Linux |
 | 2 GiB RAM for the core stack, 4 GiB to be safe | 2 GiB is enough in practice — measured usage at rest is about 295 MiB across the four core containers (see the table below) — but the container ceilings sum to 3.5 GiB, so 4 GiB is the safe figure |
 | ~8 GiB RAM if you run the `browser` profile | The browser container is capped at 4 GiB and genuinely uses it |
-| ~1 GiB more RAM and two cores if you run the `transcriber` profile | The models stay loaded, about 750 MiB at rest; a job keeps two cores busy while it runs, and only then |
-| ~15 GB of free disk | Roughly 4.5 GB of images for the core stack and ~6.3 GB with the browser container, before volumes and build cache; then Postgres and, if you enable media downloads, the media volume (capped at 2 GiB by default). Transcription adds a ~1.1 GB image and ~500 MB of models. 15 GB free is comfortable |
+| Extra RAM and two cores if you run the `transcriber` profile | The models stay loaded between jobs. Recognition uses up to two cores by default |
+| ~15 GB of free disk | Roughly 4.5 GB of images for the core stack and ~6.3 GB with the browser container, before volumes and build cache; then Postgres and, if you enable media downloads, the media volume (capped at 2 GiB by default). Transcription adds a ~1.1 GB image and ~242 MB of models. 15 GB free is comfortable |
 | Outbound HTTPS | The worker and the browser container talk to the platforms, usually through proxies you supply |
 
 You do **not** need to install Postgres, Redis, Python, Node or a browser on the host. The compose
@@ -104,7 +104,7 @@ comments were taken on 2026-09-08):
 | `worker` | 512m | 2.0 | 256 | 71 MiB |
 | `browser-rpc` | 4g | 4.0 | 1024 | 2.57 GiB warm, 629% CPU |
 | `downloader` | 512m | 2.0 | 128 | streaming buffers only |
-| `transcriber` | 4g | 2.0 | 256 | ~750 MiB with the models loaded; ~0.9 GiB transcribing a 3-minute clip |
+| `transcriber` | 4g | 2.0 | 256 | Models remain loaded between jobs |
 
 The `transcriber` row was measured later, on 2026-10-16, with the quantized models from
 [Preparing the FunASR ONNX models](./18-funasr-models.md).
@@ -222,19 +222,9 @@ ceilings — 4 cores and 2 — are caps, not reservations. On a host without tha
 many idle cores they take turns on the same ones, and the transcription is what
 you notice, because somebody is waiting for its text.
 
-Measured on 2026-10-16 with the transcriber at its shipped two cores:
-
-| Situation | Audio | Time |
-|---|---|---|
-| Transcriber alone | 3 min 13 s | 3.7 s |
-| Four busy threads pinned to the same two cores | 3 min 13 s | 15.7 s |
-| A busy development host while `browser-rpc` minted an identity | 21 s | 31 s and 50+ s, against under a second once the mint had finished |
-
-What follows from that:
-
 - **A slow transcription during a mint is expected, and it finishes.** Mints
   happen at startup, while the pool fills, and whenever an identity retires.
-  `DTK_TRANSCRIBER_TIMEOUT_SECONDS` (3600 by default) is far above any of this.
+  `DTK_TRANSCRIBER_TIMEOUT_SECONDS` controls the job timeout (3600 seconds by default).
 - **`?wait=` may come back `running`.** It waits at most 30 seconds; after that,
   poll the transcription or its task rather than calling again with `refresh`.
 - **Let the pool fill before a batch.** A dozen transcriptions queued right after
@@ -281,7 +271,7 @@ of an earlier install with the same project name: their database opens only
 with that install's `.env`, so it stops and says what to do instead. Say yes to
 transcription and it also asks where the models are: a directory that already
 holds them is used as it is, and an empty one is offered a download — about
-500 MB from ModelScope, pinned to the commits that
+242 MB from ModelScope, pinned to the commits that
 [Preparing the FunASR ONNX models](./18-funasr-models.md) verified, with every
 file checked against its SHA-256. With the browser on, the image installs the
 [CloakBrowser pin](#building-the-browser-image-the-cloakbrowser-pin) that
@@ -386,7 +376,7 @@ and a fifth if you turn transcription on:
 | `timescale/timescaledb-ha:pg17` | `postgres` |
 | `redis:8-alpine` | `redis` |
 
-The transcription models are not an image and do not come from Docker Hub: they are ~500 MB from
+The transcription models are not an image and do not come from Docker Hub: they are ~242 MB from
 ModelScope, which is usually fast from mainland China. See
 [Preparing the FunASR ONNX models](./18-funasr-models.md).
 
@@ -979,9 +969,9 @@ the Go runtime — not the size of the files.
 
 ### transcriber (profile `transcriber`)
 
-A small FastAPI service around a quantized FunASR pipeline: Paraformer-large for speech, FSMN-VAD to
-cut it into segments, CT-Transformer for punctuation, then Chinese inverse text normalization. It
-turns a video the downloader already stored into text; it never fetches media of its own.
+A small FastAPI service that transcribes locally stored videos. FSMN-VAD finds speech
+segments, and quantized SenseVoiceSmall detects the language and transcribes each segment
+with its own punctuation and number formatting.
 
 Everything about it is shaped by handling files nobody vetted:
 
@@ -1210,7 +1200,6 @@ database is reachable. Changing one requires a restart. They are the complete co
 | `DTK_TRANSCRIBER_URL` | *(empty)* | Where the transcription sidecar is. Empty disables transcription; `POST /api/v1/transcriptions` then answers `501` |
 | `DTK_TRANSCRIBER_TOKEN` | *(empty)* | Shared secret for that sidecar, sent as `X-Transcriber-Token`. Empty means the sidecar checks nothing. It must match on both sides |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | How long the worker waits for one transcription. The sidecar reads the same variable as its ffmpeg decode limit |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` keeps the unnormalized text when number normalization fails; `fail` fails the transcription instead. The sidecar reads it too |
 
 ### Variables read outside the bootstrap settings
 
@@ -1233,7 +1222,7 @@ Read by Compose interpolation, so they belong in your shell or `docker/.env`.
 | `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | Repository for the downloader image; `evil0ctal/douyin_tiktok_download_api-downloader` when published |
 | `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | Repository for the transcriber image; `evil0ctal/douyin_tiktok_download_api-transcriber` when published |
 | `DTK_IMAGE_TAG` | `dev` | Tag for the three images above and for `dtk-browser-rpc` |
-| `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | Host directory holding `asr/`, `vad/` and `punc/`, mounted read-only. The default resolves against `docker/`, so give an absolute path |
+| `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | Host directory holding `sensevoice/` and `vad/`, mounted read-only. The default resolves against `docker/`, so give an absolute path |
 | `DTK_REDIS_MAXMEMORY` | `320mb` | Redis `maxmemory`. Keep it comfortably under the container's 512m limit |
 | `CLOAKBROWSER_REPO` | `https://github.com/CloakHQ/cloakbrowser` | Build argument for the browser image |
 | `CLOAKBROWSER_COMMIT` | the revision `docker/compose.yml` names | Build argument for the browser image. Set it only to choose another revision on purpose: a full 40-character commit |
@@ -1318,7 +1307,6 @@ two paths are pinned by the compose file because they have to agree with its mou
 | `DTK_TRANSCRIBER_JOB_HISTORY` | `64` | Finished jobs kept so a restarted worker can still collect them. Never below workers plus queue |
 | `DTK_TRANSCRIBER_PROGRESS_LOG_SECONDS` | `30` | How often a running job logs its progress. At least 5 |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | ffmpeg decode limit for one file, at least 60. The worker reads the same variable |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` or `fail`. Any other value leaves the sidecar unhealthy rather than guessing |
 
 ### Runtime settings seeded from the environment
 

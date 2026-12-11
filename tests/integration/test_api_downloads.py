@@ -10,6 +10,7 @@ directories the policy chooses, not whether Go can delete a folder.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ from dtk import media
 from dtk.core.db import session_scope
 from dtk.core.types import Scope
 from dtk.db.models import ArchivedContent, MediaDownload
+from dtk.media import download_links
 from dtk.ops import capacity
 from dtk.services import downloads
 from tests.integration import test_api_support as support
@@ -606,12 +608,18 @@ async def test_a_stale_download_stops_claiming_to_be_in_flight(api_app, db_engin
 # --------------------------------------------------------------------------
 
 
-async def stored_download(tmp_root, *, name: str = "video.mp4", state: str = "done") -> uuid.UUID:
+async def stored_download(
+    tmp_root,
+    *,
+    name: str = "video.mp4",
+    state: str = "done",
+    payload: bytes = b"not really an mp4, but bytes are bytes",
+) -> uuid.UUID:
     """A record whose directory really exists under the media root."""
     download_id = uuid.uuid4()
     directory = f"douyin/{AUTHOR_UID}/{CONTENT_ID}"
     (tmp_root / directory).mkdir(parents=True, exist_ok=True)
-    (tmp_root / directory / name).write_bytes(b"not really an mp4, but bytes are bytes")
+    (tmp_root / directory / name).write_bytes(payload)
     async with session_scope() as session:
         session.add(
             MediaDownload(
@@ -621,14 +629,15 @@ async def stored_download(tmp_root, *, name: str = "video.mp4", state: str = "do
                 author_uid=AUTHOR_UID,
                 state="done",
                 directory=directory,
-                bytes_total=38,
+                bytes_total=len(payload),
                 file_count=1,
                 files=[
                     {
                         "name": name,
                         "kind": "video",
                         "state": state,
-                        "bytes": 38,
+                        "bytes": len(payload),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
                         "content_type": "video/mp4",
                     }
                 ],
@@ -654,6 +663,71 @@ async def test_a_stored_file_is_served_with_its_recorded_type(
     assert response.headers["content-type"].startswith("video/mp4")
     assert "video.mp4" in response.headers.get("content-disposition", "")
     assert response.content == b"not really an mp4, but bytes are bytes"
+
+
+async def test_a_temporary_link_serves_only_the_authorized_file_until_expiry(
+    api_app, db_engine, redis_client, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(capacity, "MEDIA_PATH", str(tmp_path))
+    monkeypatch.setattr(download_links, "time", lambda: 1_800_000_000)
+    download_id = await stored_download(tmp_path, name="source #1.mp4")
+    other_id = await stored_download(tmp_path, name="source #2.mp4")
+    user_id = await make_user()
+    key = await media_key(user_id, Scope.MEDIA_READ)
+    unrelated_key = await media_key(user_id, Scope.DOUYIN_READ)
+    path = f"/api/v1/downloads/{download_id}/files/source%20%231.mp4"
+
+    async with anonymous_client(api_app) as caller:
+        assert (await caller.post(f"{path}/link")).status_code == 401
+        denied = await caller.post(f"{path}/link", headers={"X-API-Key": unrelated_key})
+        assert denied.status_code == 403
+        issued = await caller.post(f"{path}/link", headers={"X-API-Key": key})
+        assert issued.status_code == 200
+        assert issued.headers["cache-control"] == "private, no-store"
+        info = envelope(issued)["data"]
+        link = info["download_path"]
+        assert link.startswith(f"{path}/signed?download_token=")
+
+        response = await caller.get(link)
+        assert response.status_code == 200
+        assert hashlib.sha256(response.content).hexdigest() == info["sha256"]
+        assert response.headers["content-disposition"].startswith("attachment")
+        assert response.headers["cache-control"] == "private, no-store"
+        resumed = await caller.get(link, headers={"Range": "bytes=1-3"})
+        assert resumed.status_code == 206
+        assert resumed.content == response.content[1:4]
+
+        wrong_download = link.replace(str(download_id), str(other_id)).replace("%231", "%232")
+        assert (await caller.get(wrong_download)).status_code == 401
+        tampered = link[:-1] + ("0" if link[-1] != "0" else "1")
+        assert (await caller.get(tampered)).status_code == 401
+        assert (await caller.get(f"{path}/signed")).status_code == 401
+        assert (await caller.get(path)).status_code == 401
+
+        monkeypatch.setattr(
+            download_links, "time", lambda: 1_800_000_000 + download_links.TTL_SECONDS
+        )
+        assert (await caller.get(link)).status_code == 401
+
+
+async def test_a_signed_link_cannot_return_a_newer_file_in_a_shared_directory(
+    api_app, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(capacity, "MEDIA_PATH", str(tmp_path))
+    first = await stored_download(tmp_path, payload=b"old")
+    user_id = await make_user()
+    key = await media_key(user_id, Scope.MEDIA_READ)
+    headers = {"X-API-Key": key}
+
+    async with anonymous_client(api_app) as caller:
+        first_path = f"/api/v1/downloads/{first}/files/video.mp4/link"
+        issued = envelope(await caller.post(first_path, headers=headers))["data"]["download_path"]
+        second = await stored_download(tmp_path, payload=b"new")
+        assert (await caller.get(issued)).status_code == 404
+        assert (await caller.post(first_path, headers=headers)).status_code == 404
+        second_path = f"/api/v1/downloads/{second}/files/video.mp4/link"
+        latest = envelope(await caller.post(second_path, headers=headers))["data"]["download_path"]
+        assert (await caller.get(latest)).content == b"new"
 
 
 async def test_a_name_not_in_the_record_is_refused(

@@ -45,6 +45,7 @@ from dtk.api.routes import (
     tasks,
     tools,
     transcriptions,
+    video_tasks,
 )
 from dtk.core.logging import get_logger
 from dtk.mcp import mount as mount_mcp
@@ -64,6 +65,7 @@ ROUTERS = (
     archive.router,
     downloads.router,
     transcriptions.router,
+    video_tasks.router,
     tools.router,
     admin.router,
 )

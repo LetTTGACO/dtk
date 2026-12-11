@@ -7,20 +7,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from sqlalchemy import delete, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from dtk.core.errors import InvalidParam, NotConfigured, NotFound
+from dtk.core.errors import InvalidParam, NotFound
 from dtk.db.base import affected
 from dtk.db.models import ArchivedContent, MediaDownload, Transcription
 from dtk.ops.capacity import MEDIA_PATH
 from dtk.services.archive import LIKE_ESCAPE, escape_like
 
-MODEL: Final = "paraformer-zh-large-onnx-int8"
-NORMALIZER: Final = "wetext-zh-itn-0.1.8"
-NORMALIZATION_FAILURE_POLICIES: Final = frozenset({"fallback", "fail"})
+MODEL: Final = "sensevoice-small-onnx-int8"
 LIVE_STATES: Final = ("queued", "running")
 TERMINAL_STATES: Final = ("done", "failed", "cancelled")
 
@@ -67,19 +66,9 @@ def _sidecar_timestamp(value: Any) -> datetime | None:
     return timestamp
 
 
-def validate_normalization_failure_policy(value: str) -> str:
-    policy = value.strip().lower()
-    if policy not in NORMALIZATION_FAILURE_POLICIES:
-        raise NotConfigured("DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY must be fallback or fail")
-    return policy
-
-
-def _source(download: MediaDownload) -> dict[str, Any]:
-    if download.state not in ("done", "partial"):
-        raise InvalidParam("the download has no completed video to transcribe")
-    if download.files_removed_at is not None:
-        raise InvalidParam("the download's files have been cleaned up")
-    entry = next(
+def video_entry(download: MediaDownload) -> dict[str, Any] | None:
+    """Find the completed video in the download's stored file manifest."""
+    return next(
         (
             item
             for item in (download.files or [])
@@ -91,6 +80,14 @@ def _source(download: MediaDownload) -> dict[str, Any]:
         ),
         None,
     )
+
+
+def download_source(download: MediaDownload) -> dict[str, Any]:
+    if download.state not in ("done", "partial"):
+        raise InvalidParam("the download has no completed video to transcribe")
+    if download.files_removed_at is not None:
+        raise InvalidParam("the download's files have been cleaned up")
+    entry = video_entry(download)
     if entry is None:
         raise InvalidParam("the download contains no completed video file")
     root = Path(MEDIA_PATH).resolve()
@@ -112,18 +109,13 @@ async def prepare(
     session: AsyncSession,
     download_id: uuid.UUID,
     *,
-    normalize: bool,
-    normalization_failure_policy: str,
     refresh: bool,
     requested_by: uuid.UUID | None,
 ) -> tuple[Transcription, str | None]:
     download = await session.get(MediaDownload, download_id)
     if download is None:
         raise NotFound("no such download", details={"download_id": str(download_id)})
-    source = _source(download)
-    policy = validate_normalization_failure_policy(normalization_failure_policy)
-    normalizer = NORMALIZER if normalize else None
-    persisted_policy = policy if normalize else None
+    source = download_source(download)
     matching = (
         (
             await session.execute(
@@ -132,13 +124,6 @@ async def prepare(
                     Transcription.download_id == download_id,
                     Transcription.source_sha256 == source["sha256"],
                     Transcription.model == MODEL,
-                    Transcription.normalization_requested.is_(normalize),
-                    Transcription.normalizer.is_(None)
-                    if normalizer is None
-                    else Transcription.normalizer == normalizer,
-                    Transcription.normalization_failure_policy.is_(None)
-                    if persisted_policy is None
-                    else Transcription.normalization_failure_policy == persisted_policy,
                 )
                 .order_by(Transcription.created_at.desc())
             )
@@ -158,10 +143,6 @@ async def prepare(
         platform=download.platform,
         content_id=download.content_id,
         model=MODEL,
-        normalization_requested=normalize,
-        normalization_applied=False,
-        normalizer=normalizer,
-        normalization_failure_policy=persisted_policy,
         source_name=source["name"],
         source_sha256=source["sha256"],
         source_bytes=source["bytes"],
@@ -183,7 +164,7 @@ async def search(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Transcription], int]:
-    """Return one newest-first page without loading transcript text."""
+    """Return one newest-first page without loading timed segments."""
 
     def apply(statement: Any) -> Any:
         if spec.platform:
@@ -198,6 +179,7 @@ async def search(
         (
             await session.execute(
                 apply(select(Transcription))
+                .options(defer(Transcription.segments))
                 .order_by(Transcription.created_at.desc(), Transcription.id.desc())
                 .limit(max(1, min(limit, 200)))
                 .offset(max(0, offset))
@@ -298,9 +280,8 @@ async def apply_result(
     values: dict[str, Any] = {
         "state": "done",
         "text": str(result.get("text") or ""),
+        "segments": result.get("segments") or [],
         "duration_ms": int(result.get("duration_ms") or 0) or None,
-        "normalization_applied": bool(result.get("normalization_applied")),
-        "normalization_error": (str(result.get("normalization_error") or "")[:500] or None),
         "error": None,
         "finished_at": _sidecar_timestamp(result.get("finished_at")) or func.now(),
     }
@@ -320,7 +301,6 @@ async def fail(
     transcription_id: uuid.UUID,
     reason: str,
     *,
-    normalization_error: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
 ) -> bool:
@@ -328,8 +308,6 @@ async def fail(
     values: dict[str, Any] = {
         "state": "failed",
         "error": reason[:500],
-        "normalization_applied": False,
-        "normalization_error": (normalization_error or "")[:500] or None,
         "finished_at": _sidecar_timestamp(finished_at) or func.now(),
     }
     actual_started_at = _sidecar_timestamp(started_at)
@@ -369,15 +347,9 @@ def as_dict(row: Transcription, *, reused: str | None = None) -> dict[str, Any]:
         "state": row.state,
         "text_preview": (row.text or "")[:160],
         "text": row.text,
+        "segments": row.segments or [],
         "duration_ms": row.duration_ms,
         "model": row.model,
-        "normalization": {
-            "requested": bool(row.normalization_requested),
-            "applied": bool(row.normalization_applied),
-            "engine": row.normalizer,
-            "failure_policy": row.normalization_failure_policy,
-            "error": row.normalization_error,
-        },
         "source": {
             "name": row.source_name,
             "sha256": row.source_sha256,
@@ -389,6 +361,82 @@ def as_dict(row: Transcription, *, reused: str | None = None) -> dict[str, Any]:
         "started_at": row.started_at.isoformat() if row.started_at else None,
         "finished_at": row.finished_at.isoformat() if row.finished_at else None,
     }
+
+
+def _timestamp(milliseconds: int) -> str:
+    seconds, millis = divmod(milliseconds, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}.{millis:03}"
+
+
+def read(
+    row: Transcription,
+    *,
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    format: Literal["json", "markdown"] = "json",
+) -> dict[str, Any]:
+    """Return the existing transcript, or a page of segments overlapping a window."""
+    return read_segments(
+        as_dict(row), start_ms=start_ms, end_ms=end_ms, limit=limit, offset=offset, format=format
+    )
+
+
+def read_segments(
+    result: dict[str, Any],
+    *,
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    format: Literal["json", "markdown"] = "json",
+) -> dict[str, Any]:
+    """Apply the shared time window, pagination and formatting to transcript data."""
+    if start_ms is not None and end_ms is not None and end_ms <= start_ms:
+        raise InvalidParam("end_ms must be greater than start_ms")
+
+    segments = result["segments"]
+    if any(value is not None for value in (start_ms, end_ms, limit, offset)):
+        matched = sorted(
+            (
+                segment
+                for segment in segments
+                if (start_ms is None or segment["end_ms"] > start_ms)
+                and (end_ms is None or segment["start_ms"] < end_ms)
+            ),
+            key=lambda segment: (segment["start_ms"], segment["end_ms"]),
+        )
+        page_size = limit if limit is not None else 100
+        start = offset or 0
+        stop = start + page_size
+        segments = matched[start:stop]
+        result.update(
+            segments=segments,
+            text="\n".join(segment["text"] for segment in segments),
+            page={
+                "start_ms": start_ms,
+                "end_ms": end_ms,
+                "offset": start,
+                "limit": page_size,
+                "total": len(matched),
+                "next_offset": stop if stop < len(matched) else None,
+            },
+        )
+        result["text_preview"] = result["text"][:160]
+    if format == "markdown":
+        result["markdown"] = (
+            "\n".join(
+                f"- `{_timestamp(segment['start_ms'])}`-`{_timestamp(segment['end_ms'])}` "
+                f"{segment['text']}"
+                for segment in segments
+            )
+            or result["text"]
+            or ""
+        )
+    return result
 
 
 def as_list_dict(row: Transcription) -> dict[str, Any]:
@@ -403,13 +451,6 @@ def as_list_dict(row: Transcription) -> dict[str, Any]:
         "text_preview": (row.text or "")[:160],
         "duration_ms": row.duration_ms,
         "model": row.model,
-        "normalization": {
-            "requested": bool(row.normalization_requested),
-            "applied": bool(row.normalization_applied),
-            "engine": row.normalizer,
-            "failure_policy": row.normalization_failure_policy,
-            "error": row.normalization_error,
-        },
         "source": {
             "name": row.source_name,
             "sha256": row.source_sha256,
@@ -425,7 +466,6 @@ def as_list_dict(row: Transcription) -> dict[str, Any]:
 __all__ = [
     "LIVE_STATES",
     "MODEL",
-    "NORMALIZER",
     "OPENABLE_STATES",
     "TERMINAL_STATES",
     "TranscriptionFilter",
@@ -439,7 +479,7 @@ __all__ = [
     "latest_for_downloads",
     "mark_running",
     "prepare",
+    "read",
     "relative_path",
     "search",
-    "validate_normalization_failure_policy",
 ]

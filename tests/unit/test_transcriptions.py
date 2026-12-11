@@ -29,8 +29,6 @@ def test_listing_never_embeds_the_complete_transcript() -> None:
         state="done",
         text="word " * 500,
         model="test-model",
-        normalization_requested=True,
-        normalization_applied=True,
         source_name="video.mp4",
         source_sha256="a" * 64,
         source_bytes=100,
@@ -47,12 +45,14 @@ async def test_apply_result_persists_sidecar_lifecycle_timestamps() -> None:
     started_at = datetime(2026, 10, 15, 9, 0, 0, tzinfo=UTC)
     finished_at = datetime(2026, 10, 15, 9, 0, 12, tzinfo=UTC)
     session = RecordingSession()
+    segments = [{"start_ms": 100, "end_ms": 1100, "text": "finished"}]
 
     await transcriptions.apply_result(
         cast(Any, session),
         uuid.uuid4(),
         {
             "text": "finished",
+            "segments": segments,
             "duration_ms": 12_000,
             "started_at": started_at.isoformat(),
             "finished_at": finished_at.isoformat(),
@@ -61,6 +61,8 @@ async def test_apply_result_persists_sidecar_lifecycle_timestamps() -> None:
 
     assert session.statement is not None
     params = session.statement.compile(dialect=postgresql.dialect()).params
+    assert params["state"] == "done"
+    assert params["segments"] == segments
     assert params["started_at"] == started_at
     assert params["finished_at"] == finished_at
 

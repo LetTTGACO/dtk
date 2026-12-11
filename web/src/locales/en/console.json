@@ -26,7 +26,7 @@
     "downloads": "Downloads",
     "transcriptions": "Transcriptions",
     "library": "Library",
-    "watchlist": "Watchlist",
+    "watchlist": "Subscriptions",
     "scheduler": "Scheduler",
     "mcp": "MCP"
   },
@@ -102,7 +102,7 @@
     },
     "about": {
       "title": "About",
-      "description": "Licence, copyright and sponsors."
+      "description": "Project origins, copyright and licence."
     }
   },
   "shell": {
@@ -811,8 +811,7 @@
     "managed": {
       "demo": "Switched in the Demo mode card above",
       "endpointAccess": "Edited on the Endpoint access page",
-      "notifications": "Edited on the Notifications page",
-      "system": "Edited on the System page"
+      "notifications": "Edited on the Notifications page"
     },
     "source": {
       "database": "Database override",
@@ -869,7 +868,6 @@
       "api": "API",
       "security": "Security",
       "notify": "Notifications",
-      "system": "System",
       "other": "Other",
       "archive": "Content archive",
       "capacity": "Capacity",
@@ -887,7 +885,6 @@
       "api": "Abuse limits, the long-poll ceiling and the default response language.",
       "security": "Every key here is sensitive: allowlists, CORS and the download proxy.",
       "notify": "Delivery switch, channels and the default alert language.",
-      "system": "Instance behaviour, including the daily update check, which is on by default.",
       "other": "Keys with no group of their own.",
       "archive": "What this instance keeps after a task result expires. The archive holds the current state of a post; the metric history beside it holds how it changed.",
       "capacity": "How this instance behaves as the disk fills. It warns, then pauses background writers - it never deletes.",
@@ -1104,21 +1101,6 @@
       "description": "Row estimates per table. Database size: {size}.",
       "emptyTitle": "No table sizes",
       "emptyDescription": "The server could not read storage statistics."
-    },
-    "updates": {
-      "title": "Update check",
-      "description": "On by default. Your browser, not this server, asks GitHub once a day whether a newer release exists, so the request says nothing about this deployment. Turn it off and no one asks.",
-      "outbound": "This check is an outbound request from your browser to github.com. A deployment without egress should leave it off.",
-      "toggle": "Allow the update check",
-      "toggleHint": "Stored as a runtime setting, so the choice survives a restart.",
-      "check": "Check now",
-      "latest": "Latest release: {tag}",
-      "upToDate": "You are on the latest release, {tag}",
-      "openReleases": "Open the releases page",
-      "httpError": "GitHub answered with HTTP {status}.",
-      "networkError": "The request did not complete. This deployment may have no outbound access.",
-      "saved": "Saved",
-      "saveFailed": "Could not save the update-check setting"
     },
     "notConfigured": "Not configured",
     "notConfiguredProfile": "Not configured: the {profile} profile is not running here",
@@ -1818,6 +1800,7 @@
       "archive": "Archive",
       "downloads": "Downloads",
       "transcriptions": "Transcriptions",
+      "video-tasks": "Video tasks",
       "tasks": "Tasks",
       "tools": "Tools",
       "admin": "Administration",
@@ -2039,7 +2022,6 @@
       "preview": "Transcript",
       "duration": "Duration",
       "model": "Model",
-      "normalization": "Normalization",
       "created": "Created",
       "finished": "Finished"
     },
@@ -2048,11 +2030,6 @@
       "allPlatforms": "All platforms",
       "search": "Search transcriptions",
       "searchPlaceholder": "Words from the text, a title or a post id"
-    },
-    "normalization": {
-      "applied": "Applied",
-      "requested": "Requested",
-      "off": "Off"
     },
     "empty": {
       "title": "No transcriptions yet",
@@ -2076,7 +2053,7 @@
       "created": "Created",
       "started": "Started",
       "finished": "Finished",
-      "provisional": "Provisional text. Punctuation and number formatting are applied once the whole recording is done.",
+      "provisional": "Text recognised so far.",
       "openDownload": "Open the download",
       "openInLibrary": "Open in the Library"
     },
@@ -2102,9 +2079,7 @@
       "queued": "Queued",
       "decode": "Decoding audio",
       "vad": "Finding speech",
-      "asr": "Recognising speech",
-      "punctuation": "Adding punctuation",
-      "normalization": "Writing numbers as digits"
+      "asr": "Recognising speech"
     },
     "page": {
       "range": "{from}-{to} of {total}",
@@ -2532,6 +2507,116 @@
     },
     "exportVideo": "Export the video file"
   },
+  "collectionSubscriptions": {
+    "article": "Article",
+    "modeLabel": "When new works appear",
+    "completion": "Completion notification",
+    "mode": {
+      "watch": "Monitor only",
+      "download": "Download automatically",
+      "transcribe": "Download and transcribe"
+    },
+    "completionHint": {
+      "watch": "Send once the work is recorded.",
+      "download": "Send once the media is saved.",
+      "transcribe": "Send once the transcript is readable."
+    },
+    "channel": {
+      "entry": "Manage notification channels",
+      "title": "Collection notification channels",
+      "description": "Use these Webhooks to receive completion events for collection subscriptions.",
+      "add": "Add notification channel",
+      "edit": "Edit channel",
+      "name": "Channel name",
+      "address": "Webhook address",
+      "addressHint": "Enter an HTTP or HTTPS URL. Local network addresses are supported.",
+      "replaceHint": "Leave blank to keep the saved address.",
+      "empty": "No completion channels configured.",
+      "usage": "{count, plural, one {# subscription} other {# subscriptions}}",
+      "test": "Send test",
+      "testSent": "The receiver acknowledged the test",
+      "off": "Do not send"
+    },
+    "processing": {
+      "title": "Processing history",
+      "pending": "Waiting to start",
+      "downloading": "Downloading",
+      "transcribing": "Transcribing",
+      "saving_article": "Saving article",
+      "notifying": "Waiting to deliver",
+      "done": "Completed",
+      "delivered": "Delivered",
+      "failed": "Processing failed",
+      "deliveryFailed": "Delivery failed",
+      "download": "Open download",
+      "transcript": "Open transcript",
+      "noText": "No transcript text available",
+      "imageAlbum": "Image album saved without transcription",
+      "articleSaved": "Article saved",
+      "retry": "Retry notification"
+    },
+    "collections": "Collections",
+    "watchlist": "Watchlist",
+    "subscribe": "Subscribe to collection",
+    "edit": "Edit",
+    "confirm": "Confirm subscription",
+    "next": "Next",
+    "label": "Display name (optional)",
+    "interval": "Scan interval",
+    "customInterval": "Custom",
+    "customIntervalMinutes": "Custom interval (minutes)",
+    "customIntervalRange": "Enter a whole number from {minimum, number} to {maximum, number} minutes.",
+    "baselineHint": "The first scan records existing works. Later scans identify new works.",
+    "platform": "Platform",
+    "douyin": "Douyin",
+    "bilibili": "Bilibili",
+    "id": "Collection ID",
+    "bilibiliOwner": "Bilibili UID or profile URL",
+    "idError": "Enter a numeric collection ID.",
+    "ownerError": "Enter a Bilibili UID or profile URL.",
+    "lookup": "Find collection",
+    "byOwner": "Find by UID or profile URL",
+    "byId": "Find by collection ID",
+    "access": "Lookup method",
+    "publicLookup": "Find public collections",
+    "signedInLookup": "Use a signed-in identity (includes private collections)",
+    "identity": "Signed-in identity",
+    "chooseIdentity": "Choose a signed-in identity from the pool",
+    "emptyIdentities": "The identity pool has no signed-in identities for this platform.",
+    "pinnedIdentity": "Future scans will use the login for {identity}.",
+    "chooseAccountFolder": "Choose a collection",
+    "privateFolder": "Private",
+    "emptyAccountFolders": "This account has no readable collections.",
+    "chooseFolder": "Choose a public collection",
+    "emptyFolders": "No readable public collections were found.",
+    "emptyWorks": "This collection has no readable works.",
+    "foundWorks": "{count, plural, one {# work} other {# works}}",
+    "newWorks": "{count} new in the last scan",
+    "newItem": "New",
+    "duplicate": "You already subscribe to this collection.",
+    "waiting": "Waiting for the first scan",
+    "folder": "Collection",
+    "scan": "Scan",
+    "scanIdentity": "Scan identity",
+    "scanAsGuest": "Guest",
+    "scanAsLogin": "Signed in · {name}",
+    "identityId": "Identity ID",
+    "scanFailed": "Scan failed",
+    "scanning": "Scanning",
+    "works": "Works",
+    "state": "Status",
+    "enabled": "Active",
+    "paused": "Paused",
+    "actions": "Actions",
+    "scanNow": "Scan now",
+    "pause": "Pause",
+    "resume": "Resume",
+    "remove": "Remove",
+    "subscribed": "Subscribed collections",
+    "all": "All platforms",
+    "empty": "No collection subscriptions yet",
+    "schedulingOff": "Scheduled scans are off. You can still scan a collection now."
+  },
   "watchlist": {
     "title": "Watchlist",
     "description": "Targets this instance re-collects on a timer. This is what turns the snapshot history into a real time series instead of a scatter of whatever somebody happened to parse.",
@@ -2673,64 +2758,29 @@
   },
   "about": {
     "contact": {
-      "title": "Contact",
-      "body": "Two routes, in the order worth trying.",
-      "issuesLabel": "Issues",
-      "issuesAction": "GitHub issue tracker",
-      "issuesWhy": "Public, keeps its history, and anyone who has hit the same thing can answer.",
-      "emailLabel": "Email",
-      "emailWhy": "Reaches one person. Best for anything that does not belong in public.",
-      "authorLabel": "Author"
+      "title": "Maintenance and feedback",
+      "maintainer": "Fork maintainer",
+      "issuesLabel": "Feedback",
+      "issuesAction": "GitHub Issues"
     },
-    "copyright": "© 2022–{year} Evil0ctal and contributors",
-    "description": "What this is, who made it, and what you may do with it.",
-    "donate": {
-      "title": "Support the author",
-      "body": "The sponsor above pays for the project. This is for the person who maintains it.",
-      "tokens": "These networks carry the usual major tokens. USDT on Tron (TRC20) or Solana is the easiest to receive, and the cheapest to send.",
-      "network": "Send only on the network an address is listed under. A transfer on the wrong chain cannot be recovered by anybody.",
-      "evm": "Ethereum and BNB Smart Chain share one address on purpose: both are EVM chains, and the same key controls it."
-    },
+    "copyright": "Upstream copyright © 2021–2026 Evil0ctal and contributors",
     "egg": {
       "hint": "Every project has one.",
-      "found": "Found it. These load from shields.io, which is why they were not here a moment ago — every other screen in this console talks to nobody.",
-      "privacy": "Clear the site data to put it back.",
-      "shield": {
-        "stars": "Stars on GitHub",
-        "forks": "Forks on GitHub",
-        "commit": "Last commit",
-        "release": "Latest release",
-        "pulls": "Docker Hub pulls",
-        "licence": "Licence"
-      }
+      "found": "You found the easter egg."
     },
     "licence": {
-      "title": "Licence: Apache 2.0",
-      "body": "You may use, modify and distribute this software, including commercially and inside closed-source products. The grant is irrevocable. Three things are asked of you in return:",
-      "notice": "Keep the copyright notice and the licence text with any copy you distribute.",
-      "changes": "State what you changed, in files you modified.",
-      "warranty": "Accept that it comes with no warranty. If it breaks something, that is on you."
+      "title": "Apache License 2.0",
+      "body": "You may use, modify and distribute the software under the Apache License 2.0. When distributing it, include the full licence, retain relevant copyright and attribution notices, and mark the files you modified. The software is provided as is, without warranties."
     },
     "link": {
-      "repo": "Source on GitHub",
-      "issues": "Report an issue",
-      "license": "Read the licence"
-    },
-    "request": {
-      "title": "A request from the author",
-      "body": "This project is given away, and it stays free because sponsors pay for it rather than users. If you are making money from it, please consider sponsoring instead of only taking.",
-      "note": "This is a request, not a licence condition. Apache 2.0 permits commercial use and nothing here takes that back — you are free to decline, and to keep using it either way."
+      "source": "DTK source code",
+      "upstream": "Based on Douyin_TikTok_Download_API by Evil0ctal and contributors",
+      "license": "Read the licence",
+      "notice": "Read the copyright and attribution notices"
     },
     "responsibility": {
       "title": "What you are responsible for",
       "body": "This fetches data from platforms that have their own terms, and it runs on your machine under your control. Respect the platforms' terms and applicable law, respect the people whose content you collect, and do not use it to harass anyone or to redistribute work that is not yours. Nobody else can enforce any of that for you."
-    },
-    "sponsor": {
-      "title": "Sponsor",
-      "body": "Paid to be here, so the project can stay free and open.",
-      "pitch": "Social media data and API marketplace — Douyin, TikTok, Xiaohongshu, Instagram, YouTube and more.",
-      "become": "To sponsor this project, see github.com/sponsors/evil0ctal.",
-      "label": "Sponsor"
     },
     "tagline": "A self-hosted API for Douyin, TikTok and Bilibili data, and a console for running it.",
     "title": "About"
@@ -2783,23 +2833,26 @@
     },
     "tools": {
       "title": "Tools",
-      "body": "What the agent can call. Every one of them spends the identity pool exactly as a REST call would."
+      "body": "Available tools and the data they return."
     },
     "tool": {
       "parse_url": "Fetch whatever a link points at. The place to start when you have a URL.",
-      "get_video": "One post, video or image album, by id.",
+      "get_video": "Read a post and check whether its video has been saved.",
       "get_user": "An author profile.",
       "list_user_posts": "An author's posts, one page at a time.",
       "list_comments": "Top-level comments on a post, one page at a time.",
       "get_content_history": "Recorded metric history for a post or an author.",
       "pool_status": "Identity-pool and endpoint health, for when calls start failing.",
-      "download_media": "Store a post's media on this instance; transcribe_video takes the download_id it returns.",
-      "transcribe_video": "Transcribe an already downloaded video and return its full text.",
-      "get_task_result": "Collect a result that did not finish in time."
+      "download_media": "Store a video or image album and return its task_id.",
+      "transcribe_video": "Start transcription for a saved video task.",
+      "get_task": "Check download or transcription status, or collect a pending query.",
+      "get_transcript": "Read text and timed segments from a completed transcription.",
+      "get_frames": "Read up to six JPEGs or one original archived frame.",
+      "get_article": "Read the original Markdown of a saved Douyin article."
     },
     "usage": {
       "title": "Notes for whoever is writing the prompts",
-      "async": "Every tool waits for its own answer. When one comes back still running, it returns a task id rather than blocking, and get_task_result collects it - the agent does not need to poll in a loop.",
+      "async": "Use get_task with task_id to follow a download or transcription. Pass result_id to get_task when a platform query is pending.",
       "scopes": "A key is bounded by the scopes it was minted with, even if an administrator owns it. A key with only douyin:read cannot reach TikTok through MCP any more than through REST.",
       "paging": "Listing tools page. Ask for the next page with the cursor they return rather than raising the count, which is the mistake the server instructions specifically warn the agent about.",
       "rest": "The same operations over REST"
@@ -2811,14 +2864,6 @@
       "title": "Demo mode.",
       "body": "This account is shared, read-only and for trying the project out. Nothing you do here is saved, and the pages that hold credentials are hidden. Deploy your own instance for the full console.",
       "deploy": "Deploy your own"
-    }
-  },
-  "updates": {
-    "notice": {
-      "title": "A newer release is available",
-      "body": "This instance runs {current}. The latest release is {latest}.",
-      "how": "Installed with the install script? Run ./dtkctl upgrade in its directory; it pulls, migrates and restarts, and records the new version itself. Otherwise see \"Updating to a new release\" in the README. Your data, settings and identity pool are untouched by it.",
-      "releaseNotes": "Release notes"
     }
   }
 }

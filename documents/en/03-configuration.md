@@ -5,7 +5,7 @@
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/03-configuration.md)
 
-After reading this you will know which settings need a restart and which do not, how to read and change the ones that do not from the console, the CLI or the API, and what every one of the 65 settings in the settings table does.
+After reading this you will know which settings need a restart and which do not, how to read and change the ones that do not from the console, the CLI or the API, and what every one of the keys in the settings table does.
 
 ## The two layers
 
@@ -61,7 +61,6 @@ Read once at process start by `BootstrapSettings` in `src/dtk/core/config.py`. A
 | `DTK_TRANSCRIBER_URL` | empty | Where the transcription sidecar listens, e.g. `http://transcriber:9200`. Empty disables transcription; `POST /api/v1/transcriptions` then answers 501 and says how to turn it on. |
 | `DTK_TRANSCRIBER_TOKEN` | empty | Shared secret for that sidecar, sent as `X-Transcriber-Token`; empty means the sidecar checks nothing. It must match on both sides. |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | How long the worker waits for one transcription. The sidecar reads the same variable as its decode limit, so the two give up together. |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | What happens when number normalization fails: `fallback` keeps the unnormalized text, `fail` fails the transcription. Read by both sides. |
 
 Read directly by the process or by the container entrypoint, outside that class:
 
@@ -141,7 +140,6 @@ From `docker/transcriber/app.py`. Unlike the downloader, a value that is not a n
 | `DTK_TRANSCRIBER_JOB_HISTORY` | `64` | Finished jobs kept so a restarted worker can still collect their results. Never below workers plus queue. |
 | `DTK_TRANSCRIBER_PROGRESS_LOG_SECONDS` | `30` | How often a running job logs its progress. At least 5. |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | ffmpeg decode limit for one file, at least 60. The worker reads the same variable. |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` or `fail`. Any other value keeps the sidecar unhealthy rather than guessing. |
 
 ## Changing a runtime setting
 
@@ -248,7 +246,7 @@ Six keys carry extra validation beyond their type, under four rules:
 
 ## The complete runtime reference
 
-All 65 keys, grouped by prefix. Defaults are exactly what the code declares.
+All keys, grouped by prefix. Defaults are exactly what the code declares.
 
 ### `sched` — scheduler (7)
 
@@ -392,12 +390,6 @@ Easiest to edit on the **Notifications** page, which validates a channel as you 
 | `notify.enabled` | `False` | Master switch for outgoing alerts. Off means alerts are still recorded but nothing is sent. | Turn it on once you have a channel that works. |
 | `notify.channels` | `[]` | Where alerts are delivered: a list of descriptors, each with a `type`, a `url` and optionally a `language`, `name` and `enabled`. Supported types are `webhook`, `bark`, `wecom`, `dingtalk`, `telegram` and `smtp`; `telegram` takes `token` and `chat_id` instead of a URL, and `smtp` takes `host`, `sender` and recipients. One malformed entry is skipped and logged rather than silencing the others. | Add or move a channel. Credentials inside are masked on read and preserved on write, but never carried over to a channel whose target changed. |
 | `notify.language` | `'en'` | Language for alert text, for channels that do not specify their own. | Set `zh` for a Chinese-speaking on-call. |
-
-### `system` (1)
-
-| Key | Default | What it does | When you would change it |
-| --- | --- | --- | --- |
-| `system.check_updates` | `True` | Whether the console checks for a newer release: once a day per browser after sign-in, and on demand from the System page. The request goes from your browser to GitHub, never from the server, so it carries nothing about the deployment. | Turn it off on an air-gapped box. |
 
 ### `demo` — the public demo (2, one sensitive)
 

@@ -88,7 +88,7 @@ Past it the oldest unpinned downloads are removed and an alert says what went;
 pinning one in the console exempts it for good.
 
 With offline transcription, prepare quantized FunASR ONNX model directories
-named `asr`, `vad` and `punc` under one host directory. The complete manual
+named `sensevoice` and `vad` under one host directory. The complete manual
 download and verification procedure is in
 [`documents/en/18-funasr-models.md`](../documents/en/18-funasr-models.md). Then add:
 
@@ -100,7 +100,6 @@ DTK_TRANSCRIBER_MODEL_PATH=/absolute/path/to/funasr-onnx
 DTK_TRANSCRIBER_THREADS=2
 DTK_TRANSCRIBER_JOB_HISTORY=64
 DTK_TRANSCRIBER_PROGRESS_LOG_SECONDS=30
-DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY=fallback
 EOF
 COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
   --profile downloader --profile transcriber up -d --build
@@ -117,9 +116,8 @@ models and write all of this for you.
 
 The models are mounted read-only and the container has no internet route. It
 reads `media-data` read-only, decodes video audio through ffmpeg, and keeps no
-intermediate WAV. Transcripts use contextual Chinese ITN by default. Set the
-normalization failure policy to `fail` when an unnormalized fallback must make
-the whole transcription fail. The sidecar retains only the configured number
+intermediate WAV. SenseVoiceSmall supplies punctuation and number formatting
+during recognition. The sidecar retains only the configured number
 of recent terminal jobs for worker-restart recovery; live work is never evicted.
 
 ## What the images are

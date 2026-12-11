@@ -48,12 +48,11 @@ from dtk.core.redis import close_redis, init_redis
 from dtk.identity.pool import IdentityPool
 from dtk.mcp.context import McpContext
 from dtk.mcp.gateway import (
-    ServiceDownloadGateway,
     ServiceHistoryReader,
     ServicePoolReporter,
     ServiceTaskGateway,
-    ServiceTranscriptionGateway,
 )
+from dtk.mcp.materials import ServiceMaterials
 from dtk.mcp.tools import TOOL_METHODS, ToolSet
 
 log = get_logger(__name__)
@@ -70,12 +69,12 @@ INSTRUCTIONS: Final = (
     "list_user_posts and list_comments when you already have ids. Ids are always "
     "strings.\n"
     "\n"
-    "Use download_media before transcribe_video when the video is not already "
-    "stored on this instance; transcribe_video takes the download_id it returns.\n"
+    "Use download_media to store media, then pass its task_id to get_task, get_video "
+    "or transcribe_video. Wait for transcription with get_task(stage='transcription'), "
+    "then use get_transcript or get_frames.\n"
     "\n"
-    "Every tool waits for its own answer. If one returns status 'pending', the "
-    "work is still running: call get_task_result with the task id it gave you "
-    "rather than repeating the original call, which would queue the work twice.\n"
+    "A pending platform query returns a result_id. Pass it to get_task(result_id=...) "
+    "to collect the result.\n"
     "\n"
     "When a call fails, read the message: it says whether a retry can help. If it "
     "says it cannot, change the request instead of repeating it. pool_status "
@@ -103,9 +102,7 @@ def service_context(
     cipher: Cipher,
     config: Callable[[], Config] | None = None,
     *,
-    downloader_enabled: bool = True,
-    transcriber_enabled: bool = True,
-    transcriber_normalization_failure_policy: str = "fallback",
+    settings: BootstrapSettings | None = None,
 ) -> McpContext:
     """Wire the tools to the live services layer."""
     config_reader = config or Config.defaults
@@ -113,15 +110,7 @@ def service_context(
         tasks=ServiceTaskGateway(),
         pool=ServicePoolReporter(IdentityPool(cipher)),
         history=ServiceHistoryReader(),
-        downloads=ServiceDownloadGateway(config_reader, downloader_configured=downloader_enabled),
-        transcriptions=(
-            ServiceTranscriptionGateway(
-                config_reader,
-                normalization_failure_policy=transcriber_normalization_failure_policy,
-            )
-            if transcriber_enabled
-            else None
-        ),
+        materials=ServiceMaterials(settings, config_reader) if settings else None,
         config=config_reader,
     )
 
@@ -162,11 +151,7 @@ async def runtime(settings: BootstrapSettings) -> AsyncIterator[McpContext]:
             yield service_context(
                 Cipher(settings.secret_key),
                 lambda: holder.state.config,
-                downloader_enabled=bool(settings.downloader_url),
-                transcriber_enabled=bool(settings.transcriber_url),
-                transcriber_normalization_failure_policy=(
-                    settings.transcriber_normalization_failure_policy
-                ),
+                settings=settings,
             )
         finally:
             await stop_watcher(holder)

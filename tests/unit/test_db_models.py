@@ -621,9 +621,9 @@ class TestMigration:
         assert len(script.get_heads()) == 1
         # Walking down from the head reaches every revision file on disk, so a
         # mistyped down_revision cannot orphan one.
-        walked = {revision.revision for revision in script.walk_revisions()}
+        walked = {Path(revision.path).resolve() for revision in script.walk_revisions()}
         versions = Path(migrate.MIGRATIONS_DIR) / "versions"
-        on_disk = {path.name.split("_", 1)[0] for path in versions.glob("[0-9]*.py")}
+        on_disk = {path.resolve() for path in versions.glob("[0-9]*.py")}
         assert walked == on_disk
 
     def test_initial_revision_has_no_parent(self) -> None:

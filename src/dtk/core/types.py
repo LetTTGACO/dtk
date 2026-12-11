@@ -119,6 +119,19 @@ class WatchKind(StrEnum):
     CONTENT = "content"
 
 
+class CollectionMode(StrEnum):
+    WATCH = "watch"
+    DOWNLOAD = "download"
+    TRANSCRIBE = "transcribe"
+
+
+class CollectionTranscriptionStatus(StrEnum):
+    WITH_TEXT = "with_text"
+    NO_TEXT = "no_text"
+    SKIPPED_IMAGE_ALBUM = "skipped_image_album"
+    SKIPPED_ARTICLE = "skipped_article"
+
+
 class Outcome(StrEnum):
     """Classification of a single upstream request.
 
@@ -211,6 +224,8 @@ class LoginNeed(StrEnum):
 
     #: A guest gets the same answer as a signed-in account.
     NONE = "none"
+    #: A public collection scan must never inherit what an account can see.
+    GUEST_ONLY = "guest_only"
     #: A guest gets an answer, but a lesser one - Douyin leaves the newest
     #: posts out of an author's first page. Signed-in identities are used when
     #: rotation has one; otherwise a guest answers and the result says so.

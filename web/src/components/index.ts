@@ -13,7 +13,6 @@ export type { ButtonProps, ButtonSize, ButtonVariant } from './Button'
 export { Card } from './Card'
 export { DemoCard } from './DemoCard'
 export { DemoNotice } from './DemoNotice'
-export { UpdateNotice } from './UpdateNotice'
 export type { DemoCardProps } from './DemoCard'
 export type { CardProps } from './Card'
 
@@ -56,9 +55,11 @@ export type { FieldProps } from './Field'
 
 export * from './Icons'
 
+export { IdentitySelect } from './IdentitySelect'
+export type { IdentitySelectRow } from './IdentitySelect'
+
 export { Input } from './Input'
 export { Logo } from './Logo'
-export { Sponsor, SPONSOR, sponsorHref } from './Sponsor'
 export type { InputProps } from './Input'
 
 export { LanguageSwitcher } from './LanguageSwitcher'

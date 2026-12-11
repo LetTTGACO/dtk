@@ -70,8 +70,8 @@ TimescaleDB 扩展的 Postgres 17（普通 `postgres:17` 镜像不行），浏�
 | Linux、macOS 或 WSL2 宿主机 | 整套东西没有平台相关的部分，但浏览器容器很吃内存，在 Linux 上最省心 |
 | 核心栈 2 GiB 内存，稳妥起见 4 GiB | 实际用 2 GiB 就够——四个核心容器静息实测合计约 295 MiB（见下表）——但各容器上限加起来是 3.5 GiB，所以 4 GiB 是稳妥的数字 |
 | 启用 `browser` profile 则约 8 GiB 内存 | 浏览器容器上限 4 GiB，而且它是真的会用满 |
-| 启用 `transcriber` profile 再多约 1 GiB 内存和两个核 | 模型常驻内存，静息约 750 MiB；转写时会占满两个核，只在转写时 |
-| 约 15 GB 空闲磁盘 | 核心栈的镜像约 4.5 GB，加上浏览器容器约 6.3 GB，这还不含数据卷和构建缓存；再加上 Postgres，以及启用媒体下载后的媒体卷（默认上限 2 GiB）。转写再加一个约 1.1 GB 的镜像和约 500 MB 的模型。留 15 GB 空闲比较从容 |
+| 启用 `transcriber` profile 时预留额外内存和两个核 | 模型在任务间常驻内存，转写时默认最多使用两个核 |
+| 约 15 GB 空闲磁盘 | 核心栈的镜像约 4.5 GB，加上浏览器容器约 6.3 GB，这还不含数据卷和构建缓存；再加上 Postgres，以及启用媒体下载后的媒体卷（默认上限 2 GiB）。转写再加一个约 1.1 GB 的镜像和约 242 MB 的模型。留 15 GB 空闲比较从容 |
 | 出站 HTTPS | worker 和浏览器容器要访问平台，通常还要走你自己提供的代理 |
 
 宿主机上**不需要**安装 Postgres、Redis、Python、Node 或浏览器。compose 文件把它们全带上了，而且都固定了版本。
@@ -95,7 +95,7 @@ TimescaleDB 扩展的 Postgres 17（普通 `postgres:17` 镜像不行），浏�
 | `worker` | 512m | 2.0 | 256 | 71 MiB |
 | `browser-rpc` | 4g | 4.0 | 1024 | 热态 2.57 GiB、629% CPU |
 | `downloader` | 512m | 2.0 | 128 | 只有流式传输的缓冲区 |
-| `transcriber` | 4g | 2.0 | 256 | 加载模型后约 750 MiB；转写一段 3 分钟的视频时约 0.9 GiB |
+| `transcriber` | 4g | 2.0 | 256 | 模型在任务间常驻内存 |
 
 `transcriber` 这一行是后来补测的，2026-10-16，用的是
 [准备 FunASR ONNX 模型](./18-funasr-models.md) 里的量化模型。
@@ -201,18 +201,8 @@ chmod +x dtkctl
 是天花板，不是预留。机器上没有这么多空闲核的时候，它们就在同样几个核上轮流跑，而
 你能感觉到的是转写变慢，因为有人在等它的文字。
 
-2026-10-16 实测，transcriber 按默认的两个核：
-
-| 场景 | 音频长度 | 耗时 |
-|---|---|---|
-| 只有 transcriber 在跑 | 3 分 13 秒 | 3.7 秒 |
-| 同样两个核上另有四个满载线程 | 3 分 13 秒 | 15.7 秒 |
-| 一台本来就忙的开发机，`browser-rpc` 正在铸造身份 | 21 秒 | 31 秒和 50 多秒；铸造一结束就回到 1 秒以内 |
-
-由此得出：
-
 - **铸造期间的转写变慢是预期内的，它会跑完。** 铸造发生在启动时、身份池补充期间，
-  以及身份退役的时候。`DTK_TRANSCRIBER_TIMEOUT_SECONDS`（默认 3600）远在这之上。
+  以及身份退役的时候。`DTK_TRANSCRIBER_TIMEOUT_SECONDS`控制任务超时，默认 3600 秒。
 - **`?wait=` 可能返回 `running`。** 它最多等 30 秒；之后去轮询这条转写或它的任务，
   不要带 `refresh` 再发一次。
 - **批量转写前先让身份池补满。** 刚 `up -d` 就排上十几条转写，正好全赶上浏览器最忙的时候。
@@ -248,7 +238,7 @@ bash install.zh.sh
 [克隆之前会先问你](#用镜像克隆以及它的风险) —— 并把那个版本号作为
 `DTK_IMAGE_TAG` 写进 `.env`，而不是 `latest`。同一个项目名下已经有旧安装留下的数据卷时，它不会在上面另起炉灶：
 那个数据库只有旧安装的 `.env` 打得开，所以它会停下来告诉你该怎么办。转写选了"要"，它还会问模型放在哪：
-目录里已经有模型就直接用；是空的，就问你要不要下载 —— 从 ModelScope 下约 500 MB，钉在
+目录里已经有模型就直接用；是空的，就问你要不要下载 —— 从 ModelScope 下约 242 MB，钉在
 [准备 FunASR ONNX 模型](./18-funasr-models.md) 验证过的 commit 上，每个文件都对一遍 SHA-256。
 开了浏览器的话，镜像装的是 `docker/compose.yml` 指定的那个 [CloakBrowser 版本](#构建浏览器镜像cloakbrowser-版本固定)；
 脚本不会把它抄进 `.env`，所以每次升级它都跟着代码走。跑完它生成三样东西，正是本页后面教你手写的那三样：
@@ -322,7 +312,7 @@ Docker Hub 代理），所以每节末尾都给了一条自己验证的办法。
 | `timescale/timescaledb-ha:pg17` | `postgres` |
 | `redis:8-alpine` | `redis` |
 
-转写模型不是镜像，也不走 Docker Hub：它们是从 ModelScope 下的约 500 MB，在大陆通常很快。
+转写模型不是镜像，也不走 Docker Hub：它们是从 ModelScope 下的约 242 MB，在大陆通常很快。
 见 [准备 FunASR ONNX 模型](./18-funasr-models.md)。
 
 加速器写在 `/etc/docker/daemon.json`：
@@ -825,8 +815,8 @@ PID 1 必须去回收。
 
 ### transcriber（profile `transcriber`）
 
-一个包着量化 FunASR 流水线的小 FastAPI 服务：Paraformer-large 识别语音，FSMN-VAD 切分语段，CT-Transformer
-加标点，最后做中文数字规范化（ITN）。它把下载器已经存下来的视频转成文字，自己从不去抓任何媒体。
+转写服务把本机已下载的视频转成文字。FSMN-VAD 找出有人说话的片段，量化版 SenseVoiceSmall
+逐段自动识别语言并输出带标点和数字格式的文字。
 
 它的一切设计都是因为要处理没人审过的文件：
 
@@ -1031,7 +1021,6 @@ docker compose -p dtk -f docker/compose.yml config
 | `DTK_TRANSCRIBER_URL` | *(空)* | 转写 sidecar 在哪。空表示关闭转写，此时 `POST /api/v1/transcriptions` 返回 `501` |
 | `DTK_TRANSCRIBER_TOKEN` | *(空)* | 该 sidecar 的共享密钥，以 `X-Transcriber-Token` 发送。空表示 sidecar 不做校验。两侧必须一致 |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | worker 等一次转写最多等多久。sidecar 也读这个变量，作为 ffmpeg 解码的时间上限 |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` 在数字规范化失败时保留未规范化的文本；`fail` 则让这次转写失败。sidecar 也读它 |
 
 ### 引导配置之外读取的变量
 
@@ -1054,7 +1043,7 @@ docker compose -p dtk -f docker/compose.yml config
 | `DTK_DOWNLOADER_IMAGE` | `dtk-downloader` | 下载器镜像的仓库名；已发布的是 `evil0ctal/douyin_tiktok_download_api-downloader` |
 | `DTK_TRANSCRIBER_IMAGE` | `dtk-transcriber` | transcriber 镜像的仓库名；已发布的是 `evil0ctal/douyin_tiktok_download_api-transcriber` |
 | `DTK_IMAGE_TAG` | `dev` | 上面三个镜像以及 `dtk-browser-rpc` 的标签 |
-| `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | 放着 `asr/`、`vad/`、`punc/` 的宿主机目录，只读挂载。默认值相对 `docker/` 解析，所以请写绝对路径 |
+| `DTK_TRANSCRIBER_MODEL_PATH` | `./models/funasr-onnx` | 放着 `sensevoice/`、`vad/` 的宿主机目录，只读挂载。默认值相对 `docker/` 解析，所以请写绝对路径 |
 | `DTK_REDIS_MAXMEMORY` | `320mb` | Redis 的 `maxmemory`。保持明显低于容器的 512m 上限 |
 | `CLOAKBROWSER_REPO` | `https://github.com/CloakHQ/cloakbrowser` | 浏览器镜像的构建参数 |
 | `CLOAKBROWSER_COMMIT` | `docker/compose.yml` 指定的那个版本 | 浏览器镜像的构建参数。只在有意识地换版本时才设：必须是完整的 40 位 commit |
@@ -1135,7 +1124,6 @@ docker compose -p dtk -f docker/compose.yml config
 | `DTK_TRANSCRIBER_JOB_HISTORY` | `64` | 保留多少个已结束的任务，好让重启后的 worker 还能取回结果。不会低于并发数加队列数 |
 | `DTK_TRANSCRIBER_PROGRESS_LOG_SECONDS` | `30` | 运行中的任务多久打一次进度日志。最小 5 |
 | `DTK_TRANSCRIBER_TIMEOUT_SECONDS` | `3600` | 单个文件 ffmpeg 解码的时间上限，最小 60。worker 也读这个变量 |
-| `DTK_TRANSCRIBER_NORMALIZATION_FAILURE_POLICY` | `fallback` | `fallback` 或 `fail`。其他值会让 sidecar 保持 unhealthy，而不是去猜 |
 
 ### 从环境变量播种的运行时设置
 

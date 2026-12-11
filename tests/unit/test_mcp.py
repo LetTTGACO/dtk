@@ -1,15 +1,4 @@
-"""The MCP server: tool surface, argument validation, blocking and error prose.
-
-Everything here runs against fakes. The tools depend on three protocols rather
-than on PostgreSQL and Redis precisely so this file can drive the blocking and
-timeout paths deterministically, without a worker and without sleeping.
-
-Two properties are load bearing enough to be asserted directly:
-
-* the tool surface is exactly ten tools, and none of them names a credential;
-* a tool that outlives its timeout returns a task id in prose rather than
-  raising, because an agent handed an exception will just repeat the call.
-"""
+"""The MCP tool contract, scoped HTTP transport, and platform query behavior."""
 
 from __future__ import annotations
 
@@ -118,112 +107,10 @@ class FakeHistory:
         return self.points
 
 
-class FakeDownloads:
-    def __init__(
-        self,
-        *,
-        reused: str | None = None,
-        task_id: str | None = TASK_ID,
-        final_state: str = "done",
-        error: str | None = None,
-    ) -> None:
-        self.reused = reused
-        self.task_id = task_id
-        self.final_state = final_state
-        self.error = error
-        self.started: list[dict[str, Any]] = []
-        self.read: list[str] = []
-
-    async def start(self, **kwargs: Any) -> dict[str, Any]:
-        self.started.append(kwargs)
-        return {
-            "download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            "task_id": self.task_id,
-            "state": "done" if self.reused else "queued",
-            "reused": self.reused,
-        }
-
-    async def get(self, download_id: str) -> dict[str, Any]:
-        self.read.append(download_id)
-        return {
-            "id": download_id,
-            "state": self.final_state,
-            "error": self.error,
-            "files": [{"name": "video.mp4", "kind": "video"}],
-        }
-
-
-class FakeTranscriptions:
-    def __init__(
-        self,
-        snapshots: list[dict[str, Any]] | None = None,
-        *,
-        start_state: str = "queued",
-        reused: str | None = None,
-        final_state: str = "done",
-        error: str | None = None,
-    ) -> None:
-        self.snapshots = list(snapshots or [])
-        self.progress_calls = 0
-        self.start_state = start_state
-        self.reused = reused
-        self.final_state = final_state
-        self.error = error
-
-    async def start(self, *_args: Any, **_kwargs: Any) -> tuple[dict[str, Any], str | None]:
-        return (
-            {
-                "transcription_id": "7afe9635-9deb-4590-b76a-46a18c38bf7b",
-                "task_id": TASK_ID,
-                "state": self.start_state,
-                "text": "Final text." if self.start_state == "done" else None,
-            },
-            self.reused,
-        )
-
-    async def get(self, transcription_id: str) -> dict[str, Any]:
-        return {
-            "transcription_id": transcription_id,
-            "task_id": TASK_ID,
-            "state": self.final_state,
-            "text": "Final text." if self.final_state == "done" else None,
-            "error": self.error,
-        }
-
-    async def progress(self, _transcription_id: str) -> dict[str, Any] | None:
-        self.progress_calls += 1
-        if not self.snapshots:
-            return None
-        if len(self.snapshots) == 1:
-            return self.snapshots[0]
-        return self.snapshots.pop(0)
-
-
-class ProgressContext:
-    def __init__(self, *, enabled: bool = True, fail_reports: bool = False) -> None:
-        token = "progress-1" if enabled else None
-        self.fail_reports = fail_reports
-        self.request_context = SimpleNamespace(
-            meta={"progress_token": token} if token is not None else {},
-            params={"_meta": {"progressToken": token}} if token is not None else {},
-            request=None,
-        )
-        self.reports: list[tuple[float, float | None, str | None]] = []
-
-    async def report_progress(
-        self, progress: float, total: float | None = None, message: str | None = None
-    ) -> None:
-        if self.fail_reports:
-            raise RuntimeError("progress transport unavailable")
-        self.reports.append((progress, total, message))
-
-
 def make_context(
     tasks: FakeTasks | None = None,
     pool: FakePool | None = None,
     history: FakeHistory | None = None,
-    downloads: FakeDownloads | None = None,
-    transcriptions: FakeTranscriptions | None = None,
     *,
     timeout: int = 60,
 ) -> McpContext:
@@ -232,8 +119,6 @@ def make_context(
         tasks=tasks or FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {"ok": True})),
         pool=pool or FakePool(),
         history=history or FakeHistory(),
-        downloads=downloads,
-        transcriptions=transcriptions,
         config=lambda: config,
     )
 
@@ -276,18 +161,21 @@ class TestRegistration:
             "pool_status",
             "download_media",
             "transcribe_video",
-            "get_task_result",
+            "get_task",
+            "get_transcript",
+            "get_frames",
+            "get_article",
         }
         assert set(tools) == set(TOOL_NAMES)
 
     def test_transcription_normalization_is_public_and_enabled_by_default(self, tools):
         schema = tools["transcribe_video"].input_schema
-        assert schema["properties"]["normalize"]["default"] is True
+        assert "normalize" not in schema["properties"]
 
     def test_download_defaults_are_safe_for_general_use(self, tools):
         schema = tools["download_media"].input_schema
         assert "profile" not in schema["properties"]
-        assert schema["properties"]["skip_existing"]["default"] is True
+        assert schema["properties"]["refresh"]["default"] is False
 
     def test_no_tool_touches_credentials(self, tools):
         """An agent must have no way to reach identities, cookies or proxies.
@@ -324,7 +212,7 @@ class TestRegistration:
             assert not name.startswith(writes)
 
     def test_required_and_optional_arguments(self, tools):
-        assert tools["get_video"].input_schema["required"] == ["platform", "content_id"]
+        assert not tools["get_video"].input_schema.get("required")
         assert tools["list_user_posts"].input_schema["required"] == ["platform", "uid"]
         assert tools["pool_status"].input_schema.get("required", []) == []
         paging = tools["list_comments"].input_schema["properties"]
@@ -340,11 +228,13 @@ class TestRegistration:
 
     def test_ids_are_strings_not_integers(self, tools):
         """A 19-digit aweme_id does not survive a JSON number (doc 11)."""
-        assert tools["get_video"].input_schema["properties"]["content_id"]["type"] == "string"
+        assert {"type": "string"} in tools["get_video"].input_schema["properties"]["content_id"][
+            "anyOf"
+        ]
         assert tools["get_user"].input_schema["properties"]["uid"]["type"] == "string"
 
     def test_instructions_point_at_the_timeout_path(self):
-        assert "get_task_result" in INSTRUCTIONS
+        assert "get_task" in INSTRUCTIONS
         assert "cookies" in INSTRUCTIONS
 
 
@@ -452,12 +342,15 @@ class TestArgumentValidation:
         assert "Tiktok.author_posts" not in str(caught.value)
 
     async def test_tiktok_profile_accepts_a_handle(self):
-        tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {"uid": "123"}))
+        tasks = FakeTasks(
+            wait=TaskOutcome(TASK_ID, TaskState.DONE, {"uid": "123", "sec_uid": DOUYIN_SEC_UID})
+        )
         tools = ToolSet(make_context(tasks))
-        await tools.get_user("tiktok", "@charlidamelio")
+        profile = await tools.get_user("tiktok", "@charlidamelio")
         endpoint, params = tasks.submitted[0]
         assert endpoint == "tiktok.author_profile"
         assert params == {"unique_id": "charlidamelio"}
+        assert profile["uid"] == DOUYIN_SEC_UID
 
     async def test_one_vocabulary_covers_both_platforms(self):
         """The agent says content_id; the worker registry knows both spellings.
@@ -523,7 +416,7 @@ class TestParseUrl:
         result = await tools.parse_url("https://www.douyin.com/video/7100000000000000000")
         assert tasks.submitted[0] == (
             routing.PARSE_ENDPOINT,
-            {"url": "https://www.douyin.com/video/7100000000000000000"},
+            {"url": "https://www.douyin.com/video/7100000000000000000", "describe_url": True},
         )
         assert result["platform"] == "douyin"
         assert result["resource"] == "video"
@@ -537,7 +430,7 @@ class TestParseUrl:
         await tools.parse_url("https://v.douyin.com/iRNBho6/")
         endpoint, params = tasks.submitted[0]
         assert endpoint == routing.PARSE_ENDPOINT
-        assert params == {"url": "https://v.douyin.com/iRNBho6"}
+        assert params == {"url": "https://v.douyin.com/iRNBho6", "describe_url": True}
 
     async def test_share_text_around_the_link_is_tolerated(self):
         tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {}))
@@ -545,7 +438,7 @@ class TestParseUrl:
         await tools.parse_url("check this out https://www.douyin.com/video/7100000000000000000 !")
         assert tasks.submitted[0] == (
             routing.PARSE_ENDPOINT,
-            {"url": "https://www.douyin.com/video/7100000000000000000"},
+            {"url": "https://www.douyin.com/video/7100000000000000000", "describe_url": True},
         )
 
     async def test_a_foreign_url_is_refused_without_a_request(self):
@@ -607,8 +500,8 @@ class TestBlocking:
         tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, payload))
         tools = ToolSet(make_context(tasks))
         result = await tools.get_video("douyin", "7100000000000000000")
-        assert result["status"] == "ok"
-        assert result["data"] == payload
+        assert result["post"]["state"] == "done"
+        assert result["post"]["data"] == payload
 
     async def test_it_waits_for_the_configured_timeout(self):
         tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {}))
@@ -622,11 +515,12 @@ class TestBlocking:
         tools = ToolSet(make_context(tasks, pool, timeout=30))
         result = await tools.get_video("douyin", "7100000000000000000")
 
-        assert result["status"] == "pending"
-        assert result["task_id"] == TASK_ID
-        message = result["message"]
+        assert result["post"]["state"] == "pending"
+        assert result["task_id"] is None
+        assert result["post"]["result_id"] == TASK_ID
+        message = result["post"]["message"]
         assert TASK_ID in message
-        assert "get_task_result" in message
+        assert "get_task" in message
         assert "30 seconds" in message
         # The pool state travels with it, so the agent can judge the wait.
         assert "douyin: 2 active" in message
@@ -636,30 +530,29 @@ class TestBlocking:
         """Raising would tell the agent the call failed. It did not."""
         tools = ToolSet(make_context(FakeTasks(wait=None)))
         result = await tools.get_video("douyin", "7100000000000000000")
-        assert result["status"] == "pending"
+        assert result["post"]["state"] == "pending"
 
     async def test_an_empty_pool_is_named_as_the_likely_cause(self):
         tools = ToolSet(make_context(FakeTasks(wait=None), FakePool(active=0)))
         result = await tools.get_video("douyin", "7100000000000000000")
-        assert "No identity is currently active" in result["message"]
+        assert "No identity is currently active" in result["post"]["message"]
 
-    async def test_get_task_result_collects_a_finished_task(self):
+    async def test_get_task_collects_a_finished_task(self):
         finished = TaskOutcome(TASK_ID, TaskState.DONE, {"content_id": "7100"})
         tools = ToolSet(make_context(FakeTasks(lookup=finished)))
-        result = await tools.get_task_result(TASK_ID)
-        assert result == {"status": "ok", "task_id": TASK_ID, "data": {"content_id": "7100"}}
+        result = await tools.get_task(result_id=TASK_ID)
+        assert result == {"state": "done", "result_id": TASK_ID, "result": {"content_id": "7100"}}
 
-    async def test_get_task_result_on_a_running_task_says_so(self):
+    async def test_get_task_on_a_running_task_says_so(self):
         running = TaskOutcome(TASK_ID, TaskState.RUNNING)
         tools = ToolSet(make_context(FakeTasks(lookup=running)))
-        result = await tools.get_task_result(TASK_ID)
-        assert result["status"] == "pending"
-        assert "running" in result["message"]
+        result = await tools.get_task(result_id=TASK_ID)
+        assert result == {"result_id": TASK_ID, "state": "running"}
 
     async def test_an_expired_task_is_prose_not_a_traceback(self):
         tools = ToolSet(make_context(FakeTasks(missing=True)))
         with pytest.raises(ToolError) as caught:
-            await tools.get_task_result(TASK_ID)
+            await tools.get_task(result_id=TASK_ID)
         assert "TASK_NOT_FOUND" in str(caught.value)
 
     async def test_an_evicted_result_is_not_reported_as_an_empty_answer(self):
@@ -671,7 +564,7 @@ class TestBlocking:
         evicted = TaskOutcome(TASK_ID, TaskState.DONE, None, None, "douyin.content_detail")
         tools = ToolSet(make_context(FakeTasks(lookup=evicted)))
         with pytest.raises(ToolError) as caught:
-            await tools.get_task_result(TASK_ID)
+            await tools.get_task(result_id=TASK_ID)
         message = str(caught.value)
         assert "TASK_NOT_FOUND" in message
         assert "no longer stored" in message
@@ -680,8 +573,9 @@ class TestBlocking:
     async def test_an_evicted_result_from_the_blocking_path_is_refused_too(self):
         evicted = TaskOutcome(TASK_ID, TaskState.DONE, None, None, "douyin.content_detail")
         tools = ToolSet(make_context(FakeTasks(wait=evicted)))
-        with pytest.raises(ToolError):
-            await tools.get_video("douyin", "7100000000000000000")
+        result = await tools.get_video("douyin", "7100000000000000000")
+        assert result["post"]["state"] == "failed"
+        assert "TASK_NOT_FOUND" in result["post"]["error"]
 
 
 def keyed(*scopes: Scope, role: UserRole) -> Any:
@@ -735,8 +629,8 @@ class TestCollectingCostsWhatStartingCost:
         )
         tools = ToolSet(make_context(FakeTasks(lookup=pinned)))
         with pytest.raises(ToolError, match="FORBIDDEN_SCOPE"):
-            await tools.get_task_result(
-                TASK_ID, context=keyed(Scope.DOUYIN_READ, role=UserRole.ADMIN)
+            await tools.get_task(
+                result_id=TASK_ID, context=keyed(Scope.DOUYIN_READ, role=UserRole.ADMIN)
             )
 
     async def test_a_pinned_task_is_refused_to_a_viewers_key_with_the_scope(self):
@@ -746,7 +640,7 @@ class TestCollectingCostsWhatStartingCost:
         tools = ToolSet(make_context(FakeTasks(lookup=pinned)))
         context = keyed(Scope.DOUYIN_READ, Scope.IDENTITY_MANAGE, role=UserRole.VIEWER)
         with pytest.raises(ToolError, match="FORBIDDEN_SCOPE"):
-            await tools.get_task_result(TASK_ID, context=context)
+            await tools.get_task(result_id=TASK_ID, context=context)
 
     async def test_a_pinned_task_is_collected_by_a_key_that_could_have_pinned_it(self):
         pinned = TaskOutcome(
@@ -754,18 +648,18 @@ class TestCollectingCostsWhatStartingCost:
         )
         tools = ToolSet(make_context(FakeTasks(lookup=pinned)))
         context = keyed(Scope.DOUYIN_READ, Scope.IDENTITY_MANAGE, role=UserRole.OPERATOR)
-        result = await tools.get_task_result(TASK_ID, context=context)
-        assert result["status"] == "ok"
+        result = await tools.get_task(result_id=TASK_ID, context=context)
+        assert result["state"] == "done"
 
     async def test_an_unpinned_task_still_needs_only_the_read_scope(self):
         plain = TaskOutcome(
             TASK_ID, TaskState.DONE, {"content_id": "7100"}, endpoint="douyin.content_detail"
         )
         tools = ToolSet(make_context(FakeTasks(lookup=plain)))
-        result = await tools.get_task_result(
-            TASK_ID, context=keyed(Scope.DOUYIN_READ, role=UserRole.VIEWER)
+        result = await tools.get_task(
+            result_id=TASK_ID, context=keyed(Scope.DOUYIN_READ, role=UserRole.VIEWER)
         )
-        assert result["data"] == {"content_id": "7100"}
+        assert result["result"] == {"content_id": "7100"}
 
     async def test_a_proxy_probe_is_refused_to_a_viewers_key_with_the_scope(self):
         """A probe's result names the proxy's exit address; an operator starts it."""
@@ -774,324 +668,9 @@ class TestCollectingCostsWhatStartingCost:
         )
         tools = ToolSet(make_context(FakeTasks(lookup=probe)))
         with pytest.raises(ToolError, match="FORBIDDEN_SCOPE"):
-            await tools.get_task_result(
-                TASK_ID, context=keyed(Scope.IDENTITY_MANAGE, role=UserRole.VIEWER)
+            await tools.get_task(
+                result_id=TASK_ID, context=keyed(Scope.IDENTITY_MANAGE, role=UserRole.VIEWER)
             )
-
-
-class TestMediaDownloads:
-    async def test_download_waits_and_returns_the_persisted_record(self):
-        finished = TaskOutcome(
-            TASK_ID,
-            TaskState.DONE,
-            {"download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b", "state": "done"},
-            endpoint="media.download",
-        )
-        tasks = FakeTasks(wait=finished)
-        downloads = FakeDownloads()
-        tools = ToolSet(make_context(tasks, downloads=downloads))
-
-        result = await tools.download_media(None, "douyin", "7100000000000000000", True)
-
-        assert result["status"] == "ok"
-        assert result["data"]["state"] == "done"
-        assert downloads.started[0]["skip_existing"] is True
-
-    async def test_download_timeout_returns_both_ids(self):
-        downloads = FakeDownloads()
-        tools = ToolSet(make_context(FakeTasks(wait=None), downloads=downloads))
-        result = await tools.download_media(
-            "https://www.douyin.com/video/7100000000000000000",
-            None,
-            None,
-            True,
-        )
-        assert result["status"] == "pending"
-        assert result["task_id"] == TASK_ID
-        assert result["download_id"] == "8afe9635-9deb-4590-b76a-46a18c38bf7b"
-        assert f"get_task_result with task_id={TASK_ID}" in result["message"]
-
-    async def test_a_download_that_stored_nothing_is_an_error(self):
-        """The worker records "no fetchable media" as a result, not a raise.
-
-        Reading only the task, this answered status "ok" for a download that
-        stored nothing at all.
-        """
-        finished = TaskOutcome(
-            TASK_ID,
-            TaskState.DONE,
-            {"download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b", "state": "failed"},
-            endpoint="media.download",
-        )
-        downloads = FakeDownloads(final_state="failed", error="this post has no downloadable media")
-        tools = ToolSet(make_context(FakeTasks(wait=finished), downloads=downloads))
-
-        with pytest.raises(ToolError) as caught:
-            await tools.download_media(None, "douyin", "7100000000000000000", True)
-
-        assert "failed" in str(caught.value)
-        assert "This post has no downloadable media." in str(caught.value)
-
-    async def test_existing_download_returns_without_waiting(self):
-        downloads = FakeDownloads(reused="already_stored", task_id=None)
-        tasks = FakeTasks()
-        tools = ToolSet(make_context(tasks, downloads=downloads))
-        result = await tools.download_media(None, "tiktok", "7100000000000000000", True)
-        assert result["status"] == "ok"
-        assert tasks.waited == []
-
-    async def test_get_task_result_rehydrates_a_download(self):
-        download_id = "8afe9635-9deb-4590-b76a-46a18c38bf7b"
-        finished = TaskOutcome(
-            TASK_ID,
-            TaskState.DONE,
-            {"download_id": download_id, "state": "partial"},
-            endpoint="media.download",
-        )
-        downloads = FakeDownloads()
-        tools = ToolSet(make_context(FakeTasks(lookup=finished), downloads=downloads))
-        result = await tools.get_task_result(TASK_ID)
-        assert result["download_id"] == download_id
-        assert result["data"]["id"] == download_id
-        assert downloads.read == [download_id]
-
-
-class TestTranscriptionProgress:
-    async def test_progress_notifications_are_monotonic_and_send_only_text_deltas(
-        self, monkeypatch
-    ):
-        from dtk.mcp import tools as mcp_tools
-
-        monkeypatch.setattr(mcp_tools, "TRANSCRIPTION_PROGRESS_POLL_SECONDS", 0.005)
-        snapshots = [
-            {
-                "stage": "decode",
-                "revision": 1,
-                "processed_ms": 0,
-                "duration_ms": None,
-                "progress_percent": None,
-                "partial_text": "",
-            },
-            {
-                "stage": "asr",
-                "revision": 2,
-                "processed_ms": 250,
-                "duration_ms": 1000,
-                "progress_percent": 25.0,
-                "partial_text": "Hello",
-            },
-            {
-                "stage": "asr",
-                "revision": 3,
-                "processed_ms": 250,
-                "duration_ms": 1000,
-                "progress_percent": 25.0,
-                "partial_text": "Hello world",
-            },
-            {
-                "stage": "asr",
-                "revision": 4,
-                "processed_ms": 750,
-                "duration_ms": 1000,
-                "progress_percent": 75.0,
-                "partial_text": "Hello world",
-            },
-            {
-                "stage": "punctuation",
-                "revision": 5,
-                "processed_ms": 1000,
-                "duration_ms": 1000,
-                "progress_percent": 99.9,
-                "partial_text": "Hello world",
-            },
-        ]
-        transcriptions = FakeTranscriptions(snapshots)
-        tasks = FakeTasks(
-            wait=TaskOutcome(TASK_ID, TaskState.DONE, {"state": "done"}),
-            wait_delay=0.035,
-        )
-        context = ProgressContext()
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        result = await tools.transcribe_video(
-            "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            context=context,  # type: ignore[arg-type]
-        )
-
-        assert result["status"] == "ok"
-        assert result["data"]["text"] == "Final text."
-        progress = [entry[0] for entry in context.reports]
-        assert progress == sorted(set(progress))
-        assert progress[0] == 0.0
-        assert progress[-1] == 100.0
-        messages = [entry[2] or "" for entry in context.reports]
-        hello = next(message for message in messages if "Provisional text: Hello" in message)
-        world = next(message for message in messages if "Provisional text:  world" in message)
-        assert "world" not in hello
-        assert "Hello" not in world
-
-    async def test_a_client_without_progress_token_uses_the_original_wait_path(self):
-        transcriptions = FakeTranscriptions(
-            [{"stage": "asr", "revision": 1, "partial_text": "not observed"}]
-        )
-        tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {"state": "done"}))
-        context = ProgressContext(enabled=False)
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        result = await tools.transcribe_video(
-            "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            context=context,  # type: ignore[arg-type]
-        )
-
-        assert result["status"] == "ok"
-        assert context.reports == []
-        assert transcriptions.progress_calls == 0
-
-    async def test_progress_does_not_change_the_pending_result(self, monkeypatch):
-        from dtk.mcp import tools as mcp_tools
-
-        monkeypatch.setattr(mcp_tools, "TRANSCRIPTION_PROGRESS_POLL_SECONDS", 0.005)
-        transcriptions = FakeTranscriptions(
-            [
-                {
-                    "stage": "asr",
-                    "revision": 1,
-                    "processed_ms": 100,
-                    "duration_ms": 1000,
-                    "progress_percent": 10.0,
-                    "partial_text": "Temporary",
-                }
-            ]
-        )
-        tasks = FakeTasks(wait=None, wait_delay=0.015)
-        context = ProgressContext()
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        result = await tools.transcribe_video(
-            "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            context=context,  # type: ignore[arg-type]
-        )
-
-        assert result["status"] == "pending"
-        assert result["task_id"] == TASK_ID
-        assert result["transcription_id"] == "7afe9635-9deb-4590-b76a-46a18c38bf7b"
-        assert f"get_task_result with task_id={TASK_ID}" in result["message"]
-        assert any(
-            "Provisional text: Temporary" in (message or "") for _, _, message in context.reports
-        )
-
-    async def test_reused_completed_transcription_returns_without_progress(self):
-        transcriptions = FakeTranscriptions(start_state="done", reused="completed")
-        tasks = FakeTasks()
-        context = ProgressContext()
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        result = await tools.transcribe_video(
-            "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            context=context,  # type: ignore[arg-type]
-        )
-
-        assert result["status"] == "ok"
-        assert result["data"]["text"] == "Final text."
-        assert context.reports == []
-        assert tasks.waited == []
-
-    async def test_failed_transcription_never_reports_completion(self, monkeypatch):
-        from dtk.mcp import tools as mcp_tools
-
-        monkeypatch.setattr(mcp_tools, "TRANSCRIPTION_PROGRESS_POLL_SECONDS", 0.005)
-        transcriptions = FakeTranscriptions(
-            [
-                {
-                    "stage": "asr",
-                    "revision": 1,
-                    "processed_ms": 500,
-                    "duration_ms": 1000,
-                    "progress_percent": 50.0,
-                    "partial_text": "Temporary",
-                }
-            ]
-        )
-        tasks = FakeTasks(
-            wait=TaskOutcome(
-                TASK_ID,
-                TaskState.FAILED,
-                error={"code": "TRANSCRIBER_DOWN", "message": "transcriber stopped"},
-            ),
-            wait_delay=0.015,
-        )
-        context = ProgressContext()
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        with pytest.raises(ToolError):
-            await tools.transcribe_video(
-                "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-                context=context,  # type: ignore[arg-type]
-            )
-
-        assert context.reports
-        assert context.reports[-1][0] < 100.0
-
-    async def test_progress_transport_failure_does_not_mask_the_final_result(self):
-        transcriptions = FakeTranscriptions()
-        tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {"state": "done"}))
-        context = ProgressContext(fail_reports=True)
-        tools = ToolSet(make_context(tasks, transcriptions=transcriptions))
-
-        result = await tools.transcribe_video(
-            "8afe9635-9deb-4590-b76a-46a18c38bf7b",
-            context=context,  # type: ignore[arg-type]
-        )
-
-        assert result["status"] == "ok"
-        assert result["data"]["text"] == "Final text."
-
-
-# ---------------------------------------------------------------------------
-# Error prose
-# ---------------------------------------------------------------------------
-
-
-class TestTranscriptionOutcomes:
-    @pytest.mark.parametrize(
-        ("state", "error", "expected"),
-        [
-            ("failed", "ffmpeg could not decode the first audio track", "failed"),
-            ("cancelled", None, "cancelled"),
-        ],
-    )
-    async def test_a_transcription_without_text_is_an_error(self, state, error, expected):
-        finished = TaskOutcome(
-            TASK_ID,
-            TaskState.DONE,
-            {"transcription_id": "7afe9635-9deb-4590-b76a-46a18c38bf7b", "state": state},
-            endpoint="media.transcribe",
-        )
-        transcriptions = FakeTranscriptions(final_state=state, error=error)
-        tools = ToolSet(make_context(FakeTasks(wait=finished), transcriptions=transcriptions))
-
-        with pytest.raises(ToolError) as caught:
-            await tools.transcribe_video("8afe9635-9deb-4590-b76a-46a18c38bf7b")
-
-        assert expected in str(caught.value)
-        assert "transcribe_video again" in str(caught.value)
-
-    async def test_collecting_a_transcription_reads_the_stored_record(self):
-        finished = TaskOutcome(
-            TASK_ID,
-            TaskState.DONE,
-            {"transcription_id": "7afe9635-9deb-4590-b76a-46a18c38bf7b", "state": "done"},
-            endpoint="media.transcribe",
-        )
-        tools = ToolSet(
-            make_context(FakeTasks(lookup=finished), transcriptions=FakeTranscriptions())
-        )
-
-        result = await tools.get_task_result(TASK_ID)
-
-        assert result["status"] == "ok"
-        assert result["transcription_id"] == "7afe9635-9deb-4590-b76a-46a18c38bf7b"
-        assert result["data"]["text"] == "Final text."
 
 
 class TestErrorProse:
@@ -1136,9 +715,9 @@ class TestErrorProse:
             {"code": "NOT_FOUND", "message": "the post does not exist"},
         )
         tools = ToolSet(make_context(FakeTasks(wait=failure)))
-        with pytest.raises(ToolError) as caught:
-            await tools.get_video("douyin", "7100000000000000000")
-        message = str(caught.value)
+        result = await tools.get_video("douyin", "7100000000000000000")
+        assert result["post"]["state"] == "failed"
+        message = result["post"]["error"]
         assert "Retrying will not help" in message
         assert "NOT_FOUND" in message
 
@@ -1202,9 +781,9 @@ class TestErrorProse:
             {"code": "UPSTREAM_CHANGED", "details": {"path": "aweme_detail.statistics"}},
         )
         tools = ToolSet(make_context(FakeTasks(wait=failure)))
-        with pytest.raises(ToolError) as caught:
-            await tools.get_video("douyin", "7100000000000000000")
-        message = str(caught.value)
+        result = await tools.get_video("douyin", "7100000000000000000")
+        assert result["post"]["state"] == "failed"
+        message = result["post"]["error"]
         assert "aweme_detail.statistics" in message
         assert "parser bug" in message
 
@@ -1213,9 +792,8 @@ class TestErrorProse:
             TASK_ID, TaskState.FAILED, None, {"code": "WHAT_IS_THIS", "message": "odd"}
         )
         tools = ToolSet(make_context(FakeTasks(wait=failure)))
-        with pytest.raises(ToolError) as caught:
-            await tools.get_video("douyin", "7100000000000000000")
-        assert "INTERNAL" in str(caught.value)
+        result = await tools.get_video("douyin", "7100000000000000000")
+        assert "INTERNAL" in result["post"]["error"]
 
     async def test_an_outage_is_a_sentence_and_leaks_nothing(self):
         """A Redis or database failure is not a domain error, and still must not
@@ -1242,8 +820,8 @@ class TestErrorProse:
         failure = TaskOutcome(TASK_ID, TaskState.FAILED, None, {"code": "NOT_FOUND"})
         pool = FakePool(health=tripped())
         tools = ToolSet(make_context(FakeTasks(wait=failure), pool))
-        with pytest.raises(ToolError):
-            await tools.get_video("douyin", "7100000000000000000")
+        result = await tools.get_video("douyin", "7100000000000000000")
+        assert result["post"]["state"] == "failed"
         assert pool.endpoint_calls == []
 
 
@@ -1275,7 +853,7 @@ class TestReporting:
         await ToolSet(make_context(history=history)).get_content_history("douyin", "7100", None)
         _platform, _content_id, since, limit = history.calls[0]
         assert since < datetime.now(UTC)
-        assert limit == 500
+        assert limit == 501
 
     async def test_history_accepts_an_iso_date(self):
         history = FakeHistory()
@@ -1350,7 +928,7 @@ class TestPlatformScope:
         tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {}))
         tools, _guard = _scoped(Platform.TIKTOK, tasks)
         result = await tools.get_video("tiktok", "7100000000000000000")
-        assert result["status"] == "ok"
+        assert result["post"]["state"] == "done"
 
     async def test_a_link_is_checked_against_the_platform_it_resolves_to(self):
         tasks = FakeTasks()
@@ -1372,7 +950,7 @@ class TestPlatformScope:
         finished = TaskOutcome(TASK_ID, TaskState.DONE, {"x": 1}, None, "douyin.content_detail")
         tools, guard = _scoped(Platform.TIKTOK, FakeTasks(lookup=finished))
         with pytest.raises(ToolError) as caught:
-            await tools.get_task_result(TASK_ID)
+            await tools.get_task(result_id=TASK_ID)
         assert "FORBIDDEN_SCOPE" in str(caught.value)
         assert guard.asked == [Platform.DOUYIN]
 
@@ -1380,7 +958,7 @@ class TestPlatformScope:
         """The default authorizer: a local agent owns the process already."""
         tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {}))
         tools = ToolSet(make_context(tasks))
-        assert (await tools.get_video("douyin", "7100000000000000000"))["status"] == "ok"
+        assert (await tools.get_video("douyin", "7100000000000000000"))["post"]["state"] == "done"
 
 
 # ---------------------------------------------------------------------------
@@ -1390,8 +968,6 @@ class TestPlatformScope:
 
 def _mounted_app(
     tasks: FakeTasks | None = None,
-    downloads: FakeDownloads | None = None,
-    transcriptions: FakeTranscriptions | None = None,
     *,
     real_scopes: bool = False,
 ):
@@ -1401,7 +977,7 @@ def _mounted_app(
 
     app = FastAPI()
     app.state.config = Config.defaults()
-    context = make_context(tasks, downloads=downloads, transcriptions=transcriptions)
+    context = make_context(tasks)
     if real_scopes:
         context = replace(context, authorize=authorize_platform)
     mount(app, context=context)
@@ -1473,7 +1049,7 @@ class TestTaskResultScopes:
             response = _rpc(
                 client,
                 "tools/call",
-                {"name": "get_task_result", "arguments": {"task_id": TASK_ID}},
+                {"name": "get_task", "arguments": {"result_id": TASK_ID}},
             )
         assert "FORBIDDEN_SCOPE" in response.text
         assert "203.0.113.9" not in response.text
@@ -1489,17 +1065,15 @@ class TestTaskResultScopes:
             {"transcription_id": "7afe9635-9deb-4590-b76a-46a18c38bf7b", "state": "done"},
             endpoint="media.transcribe",
         )
-        app = _mounted_app(
-            FakeTasks(lookup=finished), transcriptions=FakeTranscriptions(), real_scopes=True
-        )
+        app = _mounted_app(FakeTasks(lookup=finished), real_scopes=True)
         with TestClient(app) as client:
             response = _rpc(
                 client,
                 "tools/call",
-                {"name": "get_task_result", "arguments": {"task_id": TASK_ID}},
+                {"name": "get_task", "arguments": {"result_id": TASK_ID}},
             )
         assert "FORBIDDEN_SCOPE" not in response.text
-        assert "Final text." in response.text
+        assert "7afe9635-9deb-4590-b76a-46a18c38bf7b" in response.text
 
 
 class TestHttpTransport:
@@ -1547,7 +1121,7 @@ class TestHttpTransport:
             )
         assert response.status_code == 200
         assert "dtk" in response.text
-        assert "get_task_result" in response.text  # the server instructions
+        assert "get_task" in response.text  # the server instructions
 
     @pytest.mark.parametrize("scope", [Scope.MEDIA_READ, Scope.MEDIA_WRITE])
     def test_a_media_only_key_can_reach_the_protocol(self, monkeypatch, scope):
@@ -1562,7 +1136,7 @@ class TestHttpTransport:
         from fastapi.testclient import TestClient
 
         _authenticate(monkeypatch, frozenset({Scope.MEDIA_READ}))
-        with TestClient(_mounted_app(downloads=FakeDownloads())) as client:
+        with TestClient(_mounted_app()) as client:
             response = _rpc(
                 client,
                 "tools/call",
@@ -1605,66 +1179,3 @@ class TestHttpTransport:
         assert refused.status_code == 200
         assert '"isError":true' in refused.text.replace(" ", "")
         assert "FORBIDDEN_SCOPE" in refused.text
-
-    def test_transcription_progress_is_flushed_before_the_tool_result(self, monkeypatch):
-        from fastapi.testclient import TestClient
-
-        from dtk.mcp import tools as mcp_tools
-
-        monkeypatch.setattr(mcp_tools, "TRANSCRIPTION_PROGRESS_POLL_SECONDS", 0.005)
-        _authenticate(monkeypatch, frozenset({Scope.TRANSCRIPTION_WRITE}))
-        tasks = FakeTasks(
-            wait=TaskOutcome(TASK_ID, TaskState.DONE, {"state": "done"}),
-            wait_delay=0.025,
-        )
-        transcriptions = FakeTranscriptions(
-            [
-                {
-                    "stage": "asr",
-                    "revision": 1,
-                    "processed_ms": 500,
-                    "duration_ms": 1000,
-                    "progress_percent": 50.0,
-                    "partial_text": "Temporary text",
-                }
-            ]
-        )
-        with TestClient(_mounted_app(tasks, transcriptions=transcriptions)) as client:
-            response = _rpc(
-                client,
-                "tools/call",
-                {
-                    "name": "transcribe_video",
-                    "arguments": {"download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b"},
-                    "_meta": {"progressToken": "progress-1"},
-                },
-            )
-
-        assert response.status_code == 200
-        assert response.headers["content-type"].startswith("text/event-stream")
-        assert "no-cache" in response.headers["cache-control"].lower()
-        assert response.headers["x-accel-buffering"] == "no"
-        assert '"method":"notifications/progress"' in response.text
-        assert response.text.index("Temporary text") < response.text.index("Final text.")
-
-    def test_transcription_without_progress_token_has_no_progress_notification(self, monkeypatch):
-        from fastapi.testclient import TestClient
-
-        _authenticate(monkeypatch, frozenset({Scope.TRANSCRIPTION_WRITE}))
-        transcriptions = FakeTranscriptions(
-            [{"stage": "asr", "revision": 1, "partial_text": "Temporary text"}]
-        )
-        tasks = FakeTasks(wait=TaskOutcome(TASK_ID, TaskState.DONE, {"state": "done"}))
-        with TestClient(_mounted_app(tasks, transcriptions=transcriptions)) as client:
-            response = _rpc(
-                client,
-                "tools/call",
-                {
-                    "name": "transcribe_video",
-                    "arguments": {"download_id": "8afe9635-9deb-4590-b76a-46a18c38bf7b"},
-                },
-            )
-
-        assert response.status_code == 200
-        assert "notifications/progress" not in response.text
-        assert transcriptions.progress_calls == 0

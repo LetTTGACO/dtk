@@ -8,7 +8,7 @@ and the in-flight coalescing that protect the identity pool
 
 Two things to know before extending this package:
 
-* **Ten tools, and few on purpose.** Each additional tool measurably lowers an
+* **Thirteen tools.** Each additional tool measurably lowers an
   agent's selection accuracy, so a new capability is an argument to an existing
   tool before it is a new one. download_media and transcribe_video are separate
   because they change this instance, and each has its own write scope.
@@ -26,7 +26,6 @@ Usage::
 """
 
 from dtk.mcp.context import (
-    DownloadGateway,
     EndpointHealth,
     HistoryPoint,
     HistoryReader,
@@ -37,7 +36,6 @@ from dtk.mcp.context import (
     TaskOutcome,
 )
 from dtk.mcp.gateway import (
-    ServiceDownloadGateway,
     ServiceHistoryReader,
     ServicePoolReporter,
     ServiceTaskGateway,
@@ -63,14 +61,12 @@ __all__ = [
     "SERVER_NAME",
     "TOOL_NAMES",
     "ApiKeyGuard",
-    "DownloadGateway",
     "EndpointHealth",
     "HistoryPoint",
     "HistoryReader",
     "McpContext",
     "PoolReporter",
     "PoolSnapshot",
-    "ServiceDownloadGateway",
     "ServiceHistoryReader",
     "ServicePoolReporter",
     "ServiceTaskGateway",
