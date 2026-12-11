@@ -44,9 +44,15 @@ def upgrade() -> None:
         sa.Column("jpeg", sa.LargeBinary(), nullable=False),
     )
     op.create_index(
-        "ix_video_task_original_frames_requested", "video_task_original_frames", ["task_id", "requested_ms"]
+        "ix_video_task_original_frames_requested",
+        "video_task_original_frames",
+        ["task_id", "requested_ms"],
     )
-    op.create_index("ix_video_task_original_frames_actual", "video_task_original_frames", ["task_id", "actual_ms"])
+    op.create_index(
+        "ix_video_task_original_frames_actual",
+        "video_task_original_frames",
+        ["task_id", "actual_ms"],
+    )
 
 
 def downgrade() -> None:

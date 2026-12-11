@@ -1142,9 +1142,7 @@ DOCUMENTS = REPO / "documents"
 #: convention: it names the project in every page so a fragment quoted out of
 #: context is still attributable, it is the only route between a page and its
 #: translation, and it links back to the index so no page is a dead end.
-DOC_CRUMB = (
-    "> **[DTK](https://github.com/LetTTGACO/dtk)**"
-)
+DOC_CRUMB = "> **[DTK](https://github.com/LetTTGACO/dtk)**"
 
 #: Markdown link to a sibling `.md`, ignoring any `#anchor`.
 RELATIVE_MD_LINK = re.compile(r"\]\((\.\.?/[^)#\s]+\.md)")
