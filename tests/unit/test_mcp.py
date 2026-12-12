@@ -226,6 +226,18 @@ class TestRegistration:
             for name, schema in tool.input_schema["properties"].items():
                 assert schema.get("description"), f"{tool.name}.{name} has no description"
 
+    def test_get_video_describes_platform_and_stored_file_access(self, tools):
+        fields = {word.rstrip(".,") for word in tools["get_video"].description.split()}
+        for path in (
+            "post.data.media.video.url",
+            "post.data.media.video.urls",
+            "post.data.media.access.referer",
+            "post.data.media.access.session_bound",
+            "download.download_url",
+            "post.result_id",
+        ):
+            assert path in fields
+
     def test_ids_are_strings_not_integers(self, tools):
         """A 19-digit aweme_id does not survive a JSON number (doc 11)."""
         assert {"type": "string"} in tools["get_video"].input_schema["properties"]["content_id"][
@@ -1121,7 +1133,8 @@ class TestHttpTransport:
             )
         assert response.status_code == 200
         assert "dtk" in response.text
-        assert "get_task" in response.text  # the server instructions
+        for hint in ("get_task", "post.data.media.video.url", "get_frames", "get_transcript"):
+            assert hint in response.text
 
     @pytest.mark.parametrize("scope", [Scope.MEDIA_READ, Scope.MEDIA_WRITE])
     def test_a_media_only_key_can_reach_the_protocol(self, monkeypatch, scope):

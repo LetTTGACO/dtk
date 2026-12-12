@@ -64,7 +64,7 @@ Create one key under **Access → API keys** in the console, or via `POST /api/v
 | Tool | What it does | Task endpoint it queues |
 | --- | --- | --- |
 | `parse_url` | Fetch whatever a link points at | `parse` |
-| `get_video` | Read a post and check for a saved video | `{platform}.content_detail` |
+| `get_video` | Get post details, platform CDN URLs and saved DTK file links | `{platform}.content_detail` |
 | `get_user` | One author profile | `{platform}.author_profile` |
 | `list_user_posts` | An author's posts, one page at a time | `{platform}.author_posts` |
 | `list_comments` | Top-level comments on a post, one page | `{platform}.comments` |
@@ -99,7 +99,11 @@ Pass a durable `task_id`, or pass `platform` and `content_id`. With a Bilibili p
 
 The response contains `platform`, `content_id`, `part`, `task_id` (nullable), `post`, and `download`. The post needs the platform's read scope and returns `post.state: "forbidden"` for a media reader without that scope. Read `post.data` when `post.state` is `done`. When it is `pending`, pass `post.result_id` to `get_task`.
 
-With `media:read` and a saved video or gallery image, `download` contains `download_url`, `expires_at`, `filename`, `bytes`, and `sha256`. For a gallery, the link opens the first available image. The link grants access for 15 minutes. Call `get_video` again to issue a fresh link. Other download states include `not_saved`, `not_ready`, `unavailable`, and `forbidden`. This call starts a post query and checks the stored file. Use `download_media` to save the media.
+**Stream from the platform.** When available, `post.data.media.video.url` points to the platform CDN. You can fetch it without a prior DTK download or transcription. If `parse_url` already returned `data.media.video.url` for the same video, reuse it.
+
+In either response, check the corresponding `media` object. Send `access.referer` as the HTTP `Referer` header when present. If `access.session_bound` is true, the link may require the original session. Check `video.urls` for mirrors. CDN links expire, so keep the post URL for future reference. See [Using media links directly](./11-api.md#using-media-links-directly).
+
+**Read a file saved in DTK.** With `media:read` and a saved video or gallery image, `download.download_url` links to the file. The `download` object also includes `expires_at`, `filename`, `bytes`, and `sha256`. For a gallery, the link opens the first available image. The link grants access for 15 minutes. Call `get_video` again to issue a fresh link. Other download states include `not_saved`, `not_ready`, `unavailable`, and `forbidden`. This call starts a post query and checks the stored file. Use `download_media` to save the media.
 
 ### `get_user`
 
@@ -217,12 +221,12 @@ Pass a saved Douyin article's numeric string `content_id`. Returns `article_id`,
 
 Platform queries typically return `data`. A page contains `items`, `cursor`, and `has_more`. Some results include `cached`, or `guest_fallback` and a `note` explaining limits on a page fetched as a guest.
 
-To download and transcribe a new video:
+Reuse an existing `task_id` for frames or transcripts. To save a new video in DTK, follow these steps.
 
 1. Call `download_media` with the link and save the returned `task_id`.
 2. Call `get_task` with that ID and `wait_seconds: 45`. If the download is still queued or running, check again with the same ID. Once the download is ready, `get_video` can return the temporary file link.
-3. Call `transcribe_video` with the ID. Use the ID it returns to call `get_task` with `stage: "transcription"` and `wait_seconds: 45`.
-4. When transcription is done, call `get_transcript` with that ID. Use `get_frames` when you need the corresponding video frames.
+3. For screenshots, call `get_frames` with `task_id` and `at_ms` as soon as the download is ready. No transcription is required.
+4. For text, if no transcript exists, call `transcribe_video` with the download task ID. Use the returned ID to call `get_task` with `stage: "transcription"` and `wait_seconds: 45`. Once transcription finishes, pass that ID to `get_transcript`.
 
 ## When a call does not finish in time
 

@@ -352,7 +352,19 @@ class ToolSet:
         part: PartArg = None,
         context: Context | None = None,
     ) -> dict[str, Any]:
-        """Read post data and check for a saved, signed video download."""
+        """Get post details, platform CDN video URLs and any saved DTK file link.
+
+        Pass task_id alone or platform and content_id with an optional Bilibili part.
+        With platform read access, check post.data.media.video.url for direct playback
+        and post.data.media.video.urls for mirrors. No prior DTK download or transcript
+        is needed. CDN links expire. Send post.data.media.access.referer as the Referer
+        header when present. If post.data.media.access.session_bound is true, the CDN
+        may require the original session.
+
+        If post.state is pending, pass post.result_id to get_task as result_id.
+        Separately, download.download_url is a temporary link to a file already
+        saved in DTK, available with media read access.
+        """
         return await self._guarded(self._get_video(platform, content_id, task_id, part, context))
 
     async def _get_video(

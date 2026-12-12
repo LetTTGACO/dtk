@@ -63,7 +63,7 @@
 | 工具 | 作用 | 排入队列的任务 endpoint |
 | --- | --- | --- |
 | `parse_url` | 解析链接指向的任何内容 | `parse` |
-| `get_video` | 读取作品信息与本地视频状态 | `{platform}.content_detail` |
+| `get_video` | 获取作品详情、平台 CDN 地址和 DTK 已存文件链接 | `{platform}.content_detail` |
 | `get_user` | 获取单个作者资料 | `{platform}.author_profile` |
 | `list_user_posts` | 分页列出某作者的作品 | `{platform}.author_posts` |
 | `list_comments` | 分页列出某作品的一级评论 | `{platform}.comments` |
@@ -98,7 +98,11 @@
 
 返回 `platform`、`content_id`、`part`、可能为空的 `task_id`、`post` 和 `download`。查询作品需要对应的平台读权限。如果 Key 有媒体读权限但缺少该平台读权限，`post.state` 会返回 `forbidden`。`post.state` 为 `done` 时读 `post.data`，为 `pending` 时将 `post.result_id` 交给 `get_task`。
 
-有 `media:read` 权限且视频或图集已保存时，`download` 会带上 `download_url`、`expires_at`、`filename`、`bytes` 和 `sha256`。图集返回第一张可用图片的链接。链接可在 15 分钟内直接访问，过期后再次调用即可刷新。其他下载状态包括 `not_saved`（未保存）、`not_ready`（未就绪）、`unavailable`（不可用）和 `forbidden`（权限不足）。需要保存媒体时调用 `download_media`。
+**直接读取平台视频。** 若作品详情中有 `post.data.media.video.url`，可直接从平台 CDN 获取视频，无需先在 DTK 下载或转录。若已用 `parse_url` 取得同一视频的 `data.media.video.url`，可直接复用。
+
+两种返回都在对应的 `media` 下提供访问条件。按 `access.referer`（如有）设置 HTTP `Referer` 请求头。`access.session_bound` 为真时，链接可能仅在原会话中可用。备用地址见 `video.urls`。平台链接会过期，长期引用请保存作品页链接。详见[直接使用媒体链接](./11-api.md#直接使用媒体链接)。
+
+**读取 DTK 已存文件。** 有 `media:read` 权限且视频或图集已保存时，`download.download_url` 提供文件链接，`download` 还包含 `expires_at`、`filename`、`bytes` 和 `sha256`。图集返回第一张可用图片的链接。链接可在 15 分钟内直接访问，过期后再次调用即可刷新。其他下载状态包括 `not_saved`（未保存）、`not_ready`（未就绪）、`unavailable`（不可用）和 `forbidden`（权限不足）。需要保存媒体时调用 `download_media`。
 
 ### `get_user`
 
@@ -216,12 +220,12 @@ B 站的 UP 主投稿列表是 B 站防得最严的接口：同一个出口短�
 
 平台查询通常返回 `data`。分页对象包含 `items`、`cursor` 和 `has_more`。有些结果还会带 `cached`，或用 `guest_fallback` 和 `note` 说明访客身份取回的数据有什么限制。
 
-下载并转录新视频的步骤如下。
+已有任务时复用 `task_id`，按需读取截图或转录。需要在 DTK 保存新视频时，按以下步骤操作。
 
 1. 把链接交给 `download_media`，保存返回的 `task_id`。
 2. 用这个 ID 调用 `get_task`，传入 `wait_seconds: 45`。如果还在排队或下载，稍后用同一个 ID 再查。文件就绪后，可以用 `get_video` 获取临时下载链接。
-3. 用这个 ID 调用 `transcribe_video`。再用它返回的 ID 调用 `get_task`，传入 `stage: "transcription"` 和 `wait_seconds: 45` 等待转录完成。
-4. 转录完成后，用同一个 ID 调用 `get_transcript` 读取正文。需要画面时用 `get_frames`。
+3. 需要截图时，下载完成后就能用 `task_id` 和 `at_ms` 调用 `get_frames`，无需转录。
+4. 需要文字且尚无转录时，用下载任务 ID 调用 `transcribe_video`。再用它返回的 ID 调用 `get_task`，传入 `stage: "transcription"` 和 `wait_seconds: 45`。转录完成后用同一个 ID 调用 `get_transcript` 读取正文。
 
 ## 调用没能按时完成时
 
