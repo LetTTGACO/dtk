@@ -505,7 +505,21 @@ Use a video's `task_id` with `get_task`, `get_transcript` or `get_frames`. A `tr
 
 Check processing and delivery history for each receiver. An HTTP 2xx confirms receipt. Check the client for task execution. Retries target only the failed delivery and reuse `eventId` for deduplication. New subscriptions receive only items that become ready after registration.
 
-Collections bound to a channel before upgrade continue using that route until an administrator switches them individually.
+### Switching an existing webhook
+
+An upgrade from an earlier checkout of this fork preserves collection settings, saved material and webhook bindings. The console no longer manages collection channels. A collection with an existing binding keeps sending to its original channel even after an MCP subscription is registered. New collections without bindings use native events immediately.
+
+1. Back up the database. Grant `collection:subscribe` to a trusted client. The scope covers all current and future collections on the instance, including those monitored with a signed-in account.
+2. Find the row's `id` with `list_collections`, register `collection.ready` for it and verify that the console shows an active subscription. Wait for scans, processing and in-flight deliveries to finish. Check any failed or uncertain results before switching.
+3. Set `DTK_COLLECTION_ID` to the DTK collection subscription UUID from step 2. Run this from the repository root, adjusting the Compose project and files to match the deployment.
+
+```sh
+docker compose --env-file .env -p dtk -f docker/compose.yml exec api \
+  dtk collection-route "${DTK_COLLECTION_ID:?Set the DTK collection subscription UUID first}" --native
+```
+
+4. Add a new item and verify receipt and task execution in the client. Only items that become ready after the switch are eligible. Expiry does not switch delivery back to the old channel.
+5. To roll back, verify that the old channel still works and wait for native deliveries to finish. Replace `--native` with `--legacy` in the same command. This command applies only to collections that retain an earlier binding.
 
 ## Settings reference
 

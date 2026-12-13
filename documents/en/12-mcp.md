@@ -226,6 +226,8 @@ An MCP Events client discovers `collection.ready` via `events/list`. For `events
 
 Grant `transcription:read` for transcripts, `media:read` for frames and `archive:read` for articles. See [Collection notifications and reading saved material](./08-downloads-and-library.md#collection-notifications-and-reading-saved-material).
 
+Refresh the client’s tool list if it was cached before the upgrade. In ChatGPT, refresh tools in the plugin settings, then create an event-triggered task. To share instructions across collections, add one `collection.ready` trigger per collection, each with its own `subscription_id`, and join them with OR. For existing bindings, also [switch the delivery route](./08-downloads-and-library.md#switching-an-existing-webhook).
+
 ## Reading a result
 
 Platform queries typically return `data`. A page contains `items`, `cursor`, and `has_more`. Some results include `cached`, or `guest_fallback` and a `note` explaining limits on a page fetched as a guest.

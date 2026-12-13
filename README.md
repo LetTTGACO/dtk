@@ -4,8 +4,9 @@
 
 DTK is a self-hosted data API and Web console for Douyin and TikTok. It stores collected data and downloaded media on your own machine and exposes them through REST and MCP.
 
-## Features in this fork
+## DTK 1.0.0
 
+- Subscribe to collections from a client that supports MCP Events. When a new transcript is ready, the client can read it and inspect video frames over the same connection. [Set up event subscriptions](./documents/en/12-mcp.md#list_collections)
 - Subscribe to supported collections. Choose whether to monitor new items, download them, or download and transcribe videos. A successful Douyin article download keeps the original text in Markdown. [Collections and notifications](./documents/en/08-downloads-and-library.md#collection-notifications-and-reading-saved-material)
 - Transcribe videos locally with SenseVoiceSmall, then read the transcript and frames using a durable video task ID. [Transcription guide](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text)
 
@@ -222,6 +223,8 @@ The main capabilities:
 - **iOS Shortcut** support at `/api/v1/ios/shortcut`
 
 ## Upgrade from source
+
+DTK starts its own version sequence at 1.0.0. Earlier checkouts of this fork used the upstream version number 5.1.13. The database advances from `0028` to `0029`. Existing collection webhooks keep delivering, but the console no longer manages channels. Read [Switching an existing webhook](./documents/en/08-downloads-and-library.md#switching-an-existing-webhook) before switching to native events.
 
 Back up the instance first. From the existing DTK checkout, update your branch and rebuild with the same Compose project name and profiles.
 

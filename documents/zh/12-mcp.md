@@ -225,6 +225,8 @@ B 站的 UP 主投稿列表是 B 站防得最严的接口：同一个出口短�
 
 需要读稿、取帧和读文章时，分别授予 `transcription:read`、`media:read` 和 `archive:read`。详见[收藏订阅的通知与材料回读](./08-downloads-and-library.md#收藏订阅的通知与材料回读)。
 
+如果客户端缓存了旧工具列表，升级后先刷新工具。以 ChatGPT 为例，在插件设置中刷新工具，再创建事件触发的任务。若多个收藏夹共用一份任务说明，为每个收藏夹分别添加一个 `collection.ready` 触发器，使用各自的 `subscription_id`，用「或」连接。已有 Webhook 绑定时，另需[切换投递渠道](./08-downloads-and-library.md#旧渠道切换与回退)。
+
 ## 读取返回结果
 
 平台查询通常返回 `data`。分页对象包含 `items`、`cursor` 和 `has_more`。有些结果还会带 `cached`，或用 `guest_fallback` 和 `note` 说明访客身份取回的数据有什么限制。

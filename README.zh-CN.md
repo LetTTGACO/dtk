@@ -4,8 +4,9 @@
 
 DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集数据和下载文件保存在自己的机器上，也可以通过 REST 或 MCP 读取。
 
-## 二开功能
+## DTK 1.0.0
 
+- 让支持 MCP Events 的客户端订阅收藏夹。新视频转录完成后，客户端可以通过同一连接读稿、取帧和分析内容。[配置事件订阅](./documents/zh/12-mcp.md#list_collections)
 - 订阅支持的收藏夹，可选择仅监测、自动下载，或下载并转录视频。抖音文章下载成功后保留 Markdown 原文。[收藏订阅的通知与材料回读](./documents/zh/08-downloads-and-library.md#收藏订阅的通知与材料回读)
 - 用 SenseVoiceSmall 在本机转录视频，之后通过长期有效的视频任务 ID 读取转录和画面。[视频转录](./documents/zh/08-downloads-and-library.md#把已存的视频转成文字)
 
@@ -213,6 +214,8 @@ docker compose --env-file .env -p dtk -f docker/compose.yml logs api
 - **iOS 快捷指令**：`/api/v1/ios/shortcut`
 
 ## 从源码升级
+
+DTK 从 1.0.0 开始独立编号。此前本仓库显示的 5.1.13 沿用了上游版本号。数据库继续从 `0028` 升级到 `0029`。已有收藏 Webhook 绑定继续投递，控制台已移除渠道配置入口。改用原生订阅前请看[旧渠道切换与回退](./documents/zh/08-downloads-and-library.md#旧渠道切换与回退)。
 
 先备份实例。在现有 DTK 代码目录更新分支，再使用原来的 Compose 项目名和 profile 参数重新构建。
 
