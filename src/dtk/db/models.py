@@ -726,7 +726,10 @@ class MediaDownload(Base):
 
     def __repr__(self) -> str:
         return _repr(
-            "MediaDownload", id=self.id, platform=self.platform, content_id=self.content_id
+            "MediaDownload",
+            id=self.id,
+            platform=self.platform,
+            content_id=self.content_id,
         )
 
 
@@ -1079,6 +1082,13 @@ class CollectionSubscription(Base):
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
     new_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
+    # Existing bindings remain intact until the production cutover is accepted.
+    mcp_cutover_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def legacy_channel(self) -> uuid.UUID | None:
+        return self.channel_id if self.mcp_cutover_at is None else None
+
 
 class CollectionSubscriptionItem(Base):
     """One membership discovery, retained even after the work leaves the folder."""
@@ -1137,6 +1147,72 @@ class CollectionProcessing(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class McpSubscription(Base):
+    __tablename__ = "mcp_subscriptions"
+    __table_args__ = (
+        Index(
+            "ix_mcp_active_folder",
+            "collection_subscription_id",
+            "expires_at",
+            postgresql_where=text("cancelled_at IS NULL"),
+        ),
+        Index(
+            "ix_mcp_active_target",
+            "api_key_id",
+            "collection_subscription_id",
+            "target_digest",
+            unique=True,
+            postgresql_where=text("cancelled_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    collection_subscription_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("collection_subscriptions.id", ondelete="CASCADE")
+    )
+    api_key_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("api_keys.id", ondelete="CASCADE"))
+    target_digest: Mapped[bytes] = mapped_column(LargeBinary)
+    callback_url_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    signing_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_UTC_NOW)
+    renewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class McpDelivery(Base):
+    __tablename__ = "mcp_deliveries"
+    __table_args__ = (
+        UniqueConstraint("event_id", "subscription_id", name="uq_mcp_delivery_target"),
+        Index(
+            "ix_mcp_delivery_due",
+            "next_attempt_at",
+            postgresql_where=text("state IN ('pending','retrying','sending')"),
+        ),
+        Index("ix_mcp_delivery_subscription", "subscription_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("collection_processing.id", ondelete="CASCADE")
+    )
+    subscription_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("mcp_subscriptions.id", ondelete="CASCADE")
+    )
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    state: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=_UTC_NOW
+    )
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_UTC_NOW)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 #: Every table this module defines, in dependency order. Used by the backup
 #: command and by the tests that compare the ORM against the first migration.
 TABLE_NAMES: Final[tuple[str, ...]] = (
@@ -1165,6 +1241,8 @@ TABLE_NAMES: Final[tuple[str, ...]] = (
     "collection_subscriptions",
     "collection_subscription_items",
     "collection_processing",
+    "mcp_subscriptions",
+    "mcp_deliveries",
 )
 
 #: Values the corresponding text columns accept, kept beside the models so a
@@ -1199,6 +1277,8 @@ __all__ = [
     "ContentSnapshot",
     "Identity",
     "IdentityEvent",
+    "McpDelivery",
+    "McpSubscription",
     "MediaDownload",
     "Proxy",
     "RequestLog",

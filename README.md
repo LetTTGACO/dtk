@@ -4,8 +4,9 @@
 
 DTK is a self-hosted data API and Web console for Douyin and TikTok. It stores collected data and downloaded media on your own machine and exposes them through REST and MCP.
 
-## Features in this fork
+## DTK 1.0.0
 
+- Subscribe to collections from a client that supports MCP Events. When a new transcript is ready, the client can read it and inspect video frames over the same connection. [Set up event subscriptions](./documents/en/12-mcp.md#list_collections)
 - Subscribe to supported collections. Choose whether to monitor new items, download them, or download and transcribe videos. A successful Douyin article download keeps the original text in Markdown. [Collections and notifications](./documents/en/08-downloads-and-library.md#collection-notifications-and-reading-saved-material)
 - Transcribe videos locally with SenseVoiceSmall, then read the transcript and frames using a durable video task ID. [Transcription guide](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text)
 
@@ -53,7 +54,7 @@ are built in; none of them needs another service.
 
 ## 🤖 Let an AI agent use it: MCP
 
-With the default Docker Compose deployment, connect Claude Code, Claude Desktop, Codex CLI, Cherry Studio or another MCP client to `/mcp/` using one DTK API key. The key's scopes determine which of the 13 tools it can call. Enable the downloader and transcriber profiles to run those jobs.
+With the default Docker Compose deployment, connect Claude Code, Claude Desktop, Codex CLI, Cherry Studio or another MCP client to `/mcp/` using one DTK API key. The key's scopes determine which of the 14 tools it can call. Enable the downloader and transcriber profiles to run those jobs.
 
 ```bash
 claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
@@ -73,6 +74,7 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 | `get_task` | Check or wait for a media task by `task_id`, or collect a background query by `result_id` |
 | `get_transcript` · `get_frames` | Read a timestamped transcript or up to six JPEG frames |
 | `get_article` | Read the original Markdown of a saved Douyin article |
+| `list_collections` | List configured collections for MCP Events |
 
 To download and transcribe a video, call `download_media` and use its `task_id` with `get_task` to wait for the download. Call `transcribe_video`, wait for the `transcription` stage with `get_task`, then read the text with `get_transcript`.
 
@@ -221,6 +223,8 @@ The main capabilities:
 - **iOS Shortcut** support at `/api/v1/ios/shortcut`
 
 ## Upgrade from source
+
+DTK starts its own version sequence at 1.0.0. Earlier checkouts of this fork used the upstream version number 5.1.13. The database advances from `0028` to `0029`. Existing collection webhooks keep delivering, but the console no longer manages channels. Read [Switching an existing webhook](./documents/en/08-downloads-and-library.md#switching-an-existing-webhook) before switching to native events.
 
 Back up the instance first. From the existing DTK checkout, update your branch and rebuild with the same Compose project name and profiles.
 

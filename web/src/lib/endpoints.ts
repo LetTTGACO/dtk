@@ -106,6 +106,9 @@ export const paths = {
     channels: `${API_V1}/admin/collection-subscriptions/channels`,
     channel: (id: string) => `${API_V1}/admin/collection-subscriptions/channels/${encodeURIComponent(id)}`,
     testChannel: (id: string) => `${API_V1}/admin/collection-subscriptions/channels/${encodeURIComponent(id)}/test`,
+    activity: `${API_V1}/admin/collection-subscriptions/activity`,
+    retryMcp: (id: string, delivery: string) =>
+      `${API_V1}/admin/collection-subscriptions/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(delivery)}/retry`,
     retryDelivery: (id: string, eventId: string) =>
       `${API_V1}/admin/collection-subscriptions/${encodeURIComponent(id)}/processing/${encodeURIComponent(eventId)}/retry`,
     platformFolders: (platform: string) => `${API_V1}/${encodeURIComponent(platform)}/user/collections`,

@@ -18,8 +18,11 @@ import re
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from dtk.api.console import RESERVED_ROOTS, is_reserved
+from dtk.api.app import _install_error_handlers
+from dtk.api.console import LANGUAGE_MARKER, RESERVED_ROOTS, install, is_reserved
 
 REPO = Path(__file__).resolve().parents[2]
 NAV_TS = REPO / "web" / "src" / "lib" / "nav.ts"
@@ -62,10 +65,28 @@ def test_a_reserved_root_covers_itself_and_everything_below_it(root: str) -> Non
         "/api-keys",  # a real console route, one character from "/api"
         "/redocly",
         "/healthzz",
+        "/.well-known-guide",
     ],
 )
 def test_a_longer_name_that_merely_shares_a_prefix_is_the_consoles(path: str) -> None:
     assert not is_reserved(path)
+
+
+def test_missing_oauth_metadata_does_not_serve_the_console(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text(f"<html {LANGUAGE_MARKER}></html>", encoding="utf-8")
+    app = FastAPI()
+    _install_error_handlers(app)
+    assert install(app, tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/mcp-guide").status_code == 200
+        for path in (
+            "/.well-known/oauth-protected-resource/mcp",
+            "/.well-known/oauth-protected-resource",
+            "/.well-known/oauth-authorization-server",
+        ):
+            response = client.get(path, headers={"Accept": "application/json"})
+            assert response.status_code == 404
+            assert response.json()["error"]["code"] == "NOT_FOUND"
 
 
 def test_docs_stays_with_the_console() -> None:

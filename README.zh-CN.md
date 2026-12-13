@@ -4,8 +4,9 @@
 
 DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集数据和下载文件保存在自己的机器上，也可以通过 REST 或 MCP 读取。
 
-## 二开功能
+## DTK 1.0.0
 
+- 让支持 MCP Events 的客户端订阅收藏夹。新视频转录完成后，客户端可以通过同一连接读稿、取帧和分析内容。[配置事件订阅](./documents/zh/12-mcp.md#list_collections)
 - 订阅支持的收藏夹，可选择仅监测、自动下载，或下载并转录视频。抖音文章下载成功后保留 Markdown 原文。[收藏订阅的通知与材料回读](./documents/zh/08-downloads-and-library.md#收藏订阅的通知与材料回读)
 - 用 SenseVoiceSmall 在本机转录视频，之后通过长期有效的视频任务 ID 读取转录和画面。[视频转录](./documents/zh/08-downloads-and-library.md#把已存的视频转成文字)
 
@@ -48,7 +49,7 @@ DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集
 
 ## 🤖 让 AI agent 来用：MCP
 
-默认用 Docker Compose 部署后，Claude Code、Claude Desktop、Codex CLI、Cherry Studio 等客户端用一把 DTK API Key 连到 `/mcp/` 即可。接口提供 13 个工具，能调用哪些由 Key 的权限决定。需要下载或转录时，启用对应的 Compose 服务。
+默认用 Docker Compose 部署后，Claude Code、Claude Desktop、Codex CLI、Cherry Studio 等客户端用一把 DTK API Key 连到 `/mcp/` 即可。接口提供 14 个工具，能调用哪些由 Key 的权限决定。需要下载或转录时，启用对应的 Compose 服务。
 
 ```bash
 claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
@@ -68,6 +69,7 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 | `get_task` | 用 `task_id` 查询或等待媒体任务，用 `result_id` 取回后台查询结果 |
 | `get_transcript` · `get_frames` | 读取带时间轴的转录，或一次读取最多六张 JPEG |
 | `get_article` | 读取已保存抖音文章的 Markdown 原文 |
+| `list_collections` | 列出 DTK 已配置的收藏夹，供 MCP Events 订阅 |
 
 下载并转录视频时，先调用 `download_media`，用返回的 `task_id` 调用 `get_task` 等下载完成。然后调用 `transcribe_video`，再用 `get_task` 等待 `transcription` 阶段完成，最后用 `get_transcript` 读取正文。
 
@@ -212,6 +214,8 @@ docker compose --env-file .env -p dtk -f docker/compose.yml logs api
 - **iOS 快捷指令**：`/api/v1/ios/shortcut`
 
 ## 从源码升级
+
+DTK 从 1.0.0 开始独立编号。此前本仓库显示的 5.1.13 沿用了上游版本号。数据库继续从 `0028` 升级到 `0029`。已有收藏 Webhook 绑定继续投递，控制台已移除渠道配置入口。改用原生订阅前请看[旧渠道切换与回退](./documents/zh/08-downloads-and-library.md#旧渠道切换与回退)。
 
 先备份实例。在现有 DTK 代码目录更新分支，再使用原来的 Compose 项目名和 profile 参数重新构建。
 

@@ -26,6 +26,7 @@ serve, worker, diagnose, and fetch for a single link.
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 import typer
@@ -136,6 +137,23 @@ def serve(
         workers=None if reload else workers,
         log_level=settings.log_level.lower(),
     )
+
+
+@app.command("collection-route")
+def collection_route(
+    subscription_id: uuid.UUID,
+    native: Annotated[
+        bool, typer.Option("--native/--legacy", help="Choose the verified delivery route.")
+    ],
+) -> None:
+    """Switch one existing webhook binding after its in-flight work drains."""
+    from dtk.services.mcp_events import switch_route
+
+    async def operation(ctx: runtime.Context) -> None:
+        await switch_route(ctx.session, subscription_id, native=native)
+
+    runtime.with_context(operation)
+    output.ok(f"{subscription_id}: {'native' if native else 'legacy'}")
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -1115,7 +1115,7 @@ python -m dtk.mcp
 
 It owns its own database, Redis and settings lifecycle, so it needs the same `DTK_*` environment the containers get. Note that on stdio, stdout *is* the JSON-RPC channel — logging is moved to stderr before anything logs, and a single stray line on stdout corrupts the stream.
 
-See [MCP and AI agents](./12-mcp.md) for all 13 tools and the required scopes.
+See [MCP and AI agents](./12-mcp.md) for all 14 tools and the required scopes.
 
 ---
 

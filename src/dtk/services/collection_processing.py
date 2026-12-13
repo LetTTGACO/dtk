@@ -13,13 +13,17 @@ from dtk.core.db import session_scope
 from dtk.core.errors import InvalidParam, NotFound
 from dtk.core.types import CollectionMode, TaskState
 from dtk.db.models import (
+    ApiKey,
     CollectionChannel,
     CollectionProcessing,
+    CollectionSubscription,
+    McpDelivery,
+    McpSubscription,
     MediaDownload,
     Task,
     Transcription,
 )
-from dtk.services import downloads, tasks, transcriptions
+from dtk.services import downloads, mcp_events, tasks, transcriptions
 
 PROCESS_ENDPOINT: Final = "collection.process"
 TEST_ENDPOINT: Final = "collection.channel_test"
@@ -76,6 +80,9 @@ async def tick(config: Any) -> None:
 async def retry_delivery(
     session: AsyncSession, subscription_id: uuid.UUID, event_id: uuid.UUID
 ) -> None:
+    folder = await session.get(CollectionSubscription, subscription_id, with_for_update=True)
+    if not folder or not folder.legacy_channel:
+        raise InvalidParam("legacy delivery is not active")
     row = await session.get(CollectionProcessing, event_id, with_for_update=True)
     if row is None or row.subscription_id != subscription_id:
         raise NotFound("no such collection processing record")
@@ -89,17 +96,87 @@ async def retry_delivery(
     row.attempts = 0
 
 
-async def recent(session: AsyncSession, subscription_id: uuid.UUID) -> list[dict[str, Any]]:
-    result = await session.execute(
-        select(CollectionProcessing, CollectionChannel.name)
+async def recent(
+    session: AsyncSession,
+    subscription_id: uuid.UUID | None = None,
+    *,
+    include_private: bool = False,
+    failed: bool = False,
+    search: str = "",
+    platform: str | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    statement = (
+        select(
+            CollectionProcessing,
+            CollectionChannel.name,
+            CollectionSubscription.label,
+            CollectionSubscription.collection_id,
+            CollectionSubscription.channel_id.is_not(None)
+            & CollectionSubscription.mcp_cutover_at.is_(None),
+        )
+        .join(
+            CollectionSubscription,
+            CollectionProcessing.subscription_id == CollectionSubscription.id,
+        )
         .outerjoin(CollectionChannel, CollectionChannel.id == CollectionProcessing.channel_id)
-        .where(CollectionProcessing.subscription_id == subscription_id)
-        .order_by(CollectionProcessing.created_at.desc(), CollectionProcessing.id)
-        .limit(50)
     )
+    if subscription_id:
+        statement = statement.where(CollectionProcessing.subscription_id == subscription_id)
+    elif not include_private:
+        statement = statement.where(CollectionSubscription.identity_id.is_(None))
+    if platform:
+        statement = statement.where(CollectionSubscription.platform == platform)
+    if search:
+        statement = statement.where(
+            or_(
+                CollectionProcessing.title.icontains(search, autoescape=True),
+                CollectionSubscription.label.icontains(search, autoescape=True),
+                CollectionSubscription.collection_id.icontains(search, autoescape=True),
+            )
+        )
+    if failed:
+        statement = statement.where(
+            or_(
+                (CollectionProcessing.failed_stage == "notifying")
+                & (CollectionProcessing.state == "failed"),
+                CollectionProcessing.id.in_(
+                    select(McpDelivery.event_id).where(McpDelivery.state == "failed")
+                ),
+            )
+        )
+    rows = (
+        await session.execute(
+            statement.order_by(CollectionProcessing.created_at.desc(), CollectionProcessing.id)
+            .limit(50)
+            .offset(offset)
+        )
+    ).all()
+    receipts: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    if rows:
+        deliveries = await session.execute(
+            select(McpDelivery, mcp_events.active(datetime.now(UTC)))
+            .join_from(McpDelivery, McpSubscription)
+            .join(ApiKey)
+            .where(McpDelivery.event_id.in_([work.id for work, *_ in rows]))
+            .order_by(McpDelivery.created_at, McpDelivery.id)
+        )
+        for delivery, valid in deliveries:
+            receipts.setdefault(delivery.event_id, []).append(
+                {**mcp_events.receipt(delivery), "retryable": valid and delivery.state == "failed"}
+            )
     return [
         {
             "event_id": str(row.id),
+            "folder_id": str(row.subscription_id),
+            "folder_name": label or collection_id,
+            "deliveries": [
+                {**item, "retryable": item["retryable"] and not legacy}
+                for item in receipts.get(row.id, [])
+            ],
+            "created_at": row.created_at.isoformat(),
+            "ready_at": row.ready_at.isoformat() if row.ready_at else None,
+            "content_kind": row.content_kind,
             "content_id": row.content_id,
             "title": row.title,
             "mode": row.mode,
@@ -111,7 +188,10 @@ async def recent(session: AsyncSession, subscription_id: uuid.UUID) -> list[dict
             "transcription_id": str(row.transcription_id) if row.transcription_id else None,
             "transcription_status": row.transcription_status,
             "channel": channel,
+            "legacy_retryable": legacy
+            and row.failed_stage == "notifying"
+            and row.state == "failed",
             "attempts": row.attempts,
         }
-        for row, channel in result.tuples()
+        for row, channel, label, collection_id, legacy in rows
     ]

@@ -4,7 +4,7 @@
 > 自部署的抖音 / TikTok / B 站数据接口服务：REST、MCP 和 Web 控制台，身份池自维护。
 > [文档首页](../README.zh-CN.md) · [English](../en/12-mcp.md)
 
-这一页讲怎么把 AI 客户端——Claude Code、Claude Desktop、Codex CLI、Cherry Studio，或者任何支持 MCP 的工具——接到你自己的实例上，13 个工具各自做什么，以及返回的东西该怎么读。读完你应该能配好一个客户端、用 `curl` 验证连通性，并且认得出导致大部分连接失败的那两个错误。
+这一页讲怎么把 AI 客户端——Claude Code、Claude Desktop、Codex CLI、Cherry Studio，或者任何支持 MCP 的工具——接到你自己的实例上，14 个工具各自做什么，以及返回的东西该怎么读。读完你应该能配好一个客户端、用 `curl` 验证连通性，并且认得出导致大部分连接失败的那两个错误。
 
 ## MCP 接入点是什么
 
@@ -16,7 +16,7 @@
 - 命中缓存的答案来自同一份缓存。如果你的代理去要一个两分钟前刚被控制台用户抓过的作品，就不会产生任何上游请求。
 - 改动运行时设置（比如 `api.mcp_tool_timeout`）不需要重启就能对 MCP 服务器生效，因为工具是通过一个支持热加载的 callable 读配置的。
 
-默认的 [Docker Compose 部署](./02-installation.md)已在 `/mcp/` 提供全部 13 个工具。需要执行下载或转录任务时，启用对应的 Compose 服务。`download_media` 和 `transcribe_video` 各自需要写权限。`pool_status` 只返回汇总的健康状态，保护身份、Cookie 和代理凭据。
+默认的 [Docker Compose 部署](./02-installation.md)已在 `/mcp/` 提供全部 14 个工具。需要执行下载或转录任务时，启用对应的 Compose 服务。`download_media` 和 `transcribe_video` 各自需要写权限。`pool_status` 只返回汇总的健康状态，保护身份、Cookie 和代理凭据。
 
 ## 接入地址
 
@@ -27,9 +27,9 @@
 | 默认 compose 绑定下的 URL | `http://127.0.0.1:8000/mcp/` |
 | 会话模式 | 无状态：不需要保存 `Mcp-Session-Id`，调用前也不必先做 `initialize` 握手 |
 | 认证 | API Key，放在 `Authorization: Bearer …` 或 `X-API-Key: …` 里 |
-| 必需的 `Accept` | `application/json, text/event-stream` |
+| 必需的 `Accept` | `application/json` |
 | 服务名 / 版本 | `dtk` / 已安装的包版本 |
-| 工具 | 13 个；`download_media` 和 `transcribe_video` 是写工具 |
+| 工具 | 14 个；`download_media` 和 `transcribe_video` 是写工具 |
 | 工具文本语言 | 始终是英文 |
 
 **末尾的斜杠要保留。** 接入点是 `/mcp/`；`/mcp` 会以 `307 Temporary Redirect` 跳到它。行为规范的客户端会在 307 之后重发 POST 请求体，根本察觉不到；但如果客户端跳转后改用 GET，或者干脆不跟随跳转，报出来的错看起来就像认证有问题。配置时带上斜杠，这个问题就永远不会出现。
@@ -44,7 +44,7 @@
 
 - **请求头：** `Authorization: Bearer dtk_…` 或 `X-API-Key: dtk_…` 均可，两者都在解析 JSON-RPC 请求体之前就被检查。
 - **控制台的会话 Cookie 会被拒绝。** Cookie 是浏览器自动带上的，Key 是程序主动出示的。如果这里接受 Cookie，那么任何能从已登录浏览器里发出请求的东西都能碰到 MCP 接入点。
-- **Key 至少要有一个 MCP 工具使用的权限。** 接入点接受平台读取、媒体、转录、`archive:read` 或 `admin` 权限。
+- **Key 至少要有一个 MCP 工具使用的权限。** 接入点接受平台读取、媒体、转录、`archive:read`、`collection:subscribe` 或 `admin` 权限。
 - **限流用的就是 REST 那一套限流器**，按 API Key 计数：`api.default_rate_limit_per_min`（默认 **120** 次/分钟），除非该 Key 自己带了限额。注意每一次 JSON-RPC 调用都是一个 HTTP 请求，所以 `initialize`、`tools/list` 和每一次 `tools/call` 都各算一次。
 - **把接口开放给匿名调用者并不会顺带开放 MCP。** “接口访问控制”作用于 REST 路径，MCP 的守卫无论如何都要求一个真实的 Key。
 
@@ -63,7 +63,7 @@
 | 工具 | 作用 | 排入队列的任务 endpoint |
 | --- | --- | --- |
 | `parse_url` | 解析链接指向的任何内容 | `parse` |
-| `get_video` | 读取作品信息与本地视频状态 | `{platform}.content_detail` |
+| `get_video` | 获取作品详情、平台 CDN 地址和 DTK 已存文件链接 | `{platform}.content_detail` |
 | `get_user` | 获取单个作者资料 | `{platform}.author_profile` |
 | `list_user_posts` | 分页列出某作者的作品 | `{platform}.author_posts` |
 | `list_comments` | 分页列出某作品的一级评论 | `{platform}.comments` |
@@ -75,6 +75,7 @@
 | `get_transcript` | 读取转录正文和带时间戳的片段 | 无 |
 | `get_frames` | 读取 JPEG 截图 | 无 |
 | `get_article` | 读取已保存的抖音文章 | 无 |
+| `list_collections` | 列出 DTK 已配置的收藏夹，供 MCP Events 订阅 | 无 |
 
 第三列的 endpoint 名字，就是调度器、熔断器、健康看板和请求日志用的同一套键，所以代理发起的调用很容易在[运维](./10-operations.md)里找到对应记录。
 
@@ -98,7 +99,11 @@
 
 返回 `platform`、`content_id`、`part`、可能为空的 `task_id`、`post` 和 `download`。查询作品需要对应的平台读权限。如果 Key 有媒体读权限但缺少该平台读权限，`post.state` 会返回 `forbidden`。`post.state` 为 `done` 时读 `post.data`，为 `pending` 时将 `post.result_id` 交给 `get_task`。
 
-有 `media:read` 权限且视频或图集已保存时，`download` 会带上 `download_url`、`expires_at`、`filename`、`bytes` 和 `sha256`。图集返回第一张可用图片的链接。链接可在 15 分钟内直接访问，过期后再次调用即可刷新。其他下载状态包括 `not_saved`（未保存）、`not_ready`（未就绪）、`unavailable`（不可用）和 `forbidden`（权限不足）。需要保存媒体时调用 `download_media`。
+**直接读取平台视频。** 若作品详情中有 `post.data.media.video.url`，可直接从平台 CDN 获取视频，无需先在 DTK 下载或转录。若已用 `parse_url` 取得同一视频的 `data.media.video.url`，可直接复用。
+
+两种返回都在对应的 `media` 下提供访问条件。按 `access.referer`（如有）设置 HTTP `Referer` 请求头。`access.session_bound` 为真时，链接可能仅在原会话中可用。备用地址见 `video.urls`。平台链接会过期，长期引用请保存作品页链接。详见[直接使用媒体链接](./11-api.md#直接使用媒体链接)。
+
+**读取 DTK 已存文件。** 有 `media:read` 权限且视频或图集已保存时，`download.download_url` 提供文件链接，`download` 还包含 `expires_at`、`filename`、`bytes` 和 `sha256`。图集返回第一张可用图片的链接。链接可在 15 分钟内直接访问，过期后再次调用即可刷新。其他下载状态包括 `not_saved`（未保存）、`not_ready`（未就绪）、`unavailable`（不可用）和 `forbidden`（权限不足）。需要保存媒体时调用 `download_media`。
 
 ### `get_user`
 
@@ -212,16 +217,26 @@ B 站的 UP 主投稿列表是 B 站防得最严的接口：同一个出口短�
 
 传已保存的抖音文章的数字字符串 `content_id`，返回 `article_id`、`title` 和原文 `markdown`。API Key 需要 `archive:read`。
 
+### `list_collections`
+
+使用带 `collection:subscribe` 权限的 Key，通过 HTTP 连接 `/mcp/`。这个只读工具无需参数。按 `platform` 和 `name` 匹配收藏夹，同名时先向用户确认。找不到时请用户在控制台添加。`enabled` 表示扫描是否开启，`mode` 表示处理方式。
+
+支持 MCP Events 的客户端通过 `events/list` 发现 `collection.ready`，调用 `events/subscribe` 时将所选行的 `id` 填入 `arguments.subscription_id`。这是 DTK 的收藏订阅 ID。客户端提供公网 HTTPS 回调地址和签名密钥，通过验证后，在 `refreshBefore` 前续订。每次注册最长有效 24 小时。取消使用 `events/unsubscribe`。提示词和任务启停由客户端管理。
+
+需要读稿、取帧和读文章时，分别授予 `transcription:read`、`media:read` 和 `archive:read`。详见[收藏订阅的通知与材料回读](./08-downloads-and-library.md#收藏订阅的通知与材料回读)。
+
+如果客户端缓存了旧工具列表，升级后先刷新工具。以 ChatGPT 为例，在插件设置中刷新工具，再创建事件触发的任务。若多个收藏夹共用一份任务说明，为每个收藏夹分别添加一个 `collection.ready` 触发器，使用各自的 `subscription_id`，用「或」连接。已有 Webhook 绑定时，另需[切换投递渠道](./08-downloads-and-library.md#旧渠道切换与回退)。
+
 ## 读取返回结果
 
 平台查询通常返回 `data`。分页对象包含 `items`、`cursor` 和 `has_more`。有些结果还会带 `cached`，或用 `guest_fallback` 和 `note` 说明访客身份取回的数据有什么限制。
 
-下载并转录新视频的步骤如下。
+已有任务时复用 `task_id`，按需读取截图或转录。需要在 DTK 保存新视频时，按以下步骤操作。
 
 1. 把链接交给 `download_media`，保存返回的 `task_id`。
 2. 用这个 ID 调用 `get_task`，传入 `wait_seconds: 45`。如果还在排队或下载，稍后用同一个 ID 再查。文件就绪后，可以用 `get_video` 获取临时下载链接。
-3. 用这个 ID 调用 `transcribe_video`。再用它返回的 ID 调用 `get_task`，传入 `stage: "transcription"` 和 `wait_seconds: 45` 等待转录完成。
-4. 转录完成后，用同一个 ID 调用 `get_transcript` 读取正文。需要画面时用 `get_frames`。
+3. 需要截图时，下载完成后就能用 `task_id` 和 `at_ms` 调用 `get_frames`，无需转录。
+4. 需要文字且尚无转录时，用下载任务 ID 调用 `transcribe_video`。再用它返回的 ID 调用 `get_task`，传入 `stage: "transcription"` 和 `wait_seconds: 45`。转录完成后用同一个 ID 调用 `get_transcript` 读取正文。
 
 ## 调用没能按时完成时
 
@@ -281,6 +296,7 @@ again. (error code ENDPOINT_CIRCUIT_OPEN)
 | `media:read` | 查长期任务、读取 JPEG、生成临时视频链接 |
 | `transcription:write` | 读取已保存的转录。operator 或管理员可调用 `transcribe_video` |
 | `transcription:read` | 读取已保存的转录。按转录 ID 取帧时还需要 `media:read` |
+| `collection:subscribe` | 列出并订阅本实例全部已配置的收藏夹，包括使用登录身份监测的收藏夹和今后新增的收藏夹。读取材料需另行授权。 |
 | `archive:read` | 读取已保存的抖音文章 |
 | `admin` | 全部允许，包括所有平台 |
 | 只有其他权限范围 | 接入点直接以 `FORBIDDEN_SCOPE` 拒绝 |
@@ -390,7 +406,7 @@ curl -sS -X POST http://127.0.0.1:8000/mcp/ \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-响应以流式返回，`data:` 行包含 JSON-RPC 结果。`tools/list` 成功时会列出全部 13 个工具。由于服务是无状态的，`tools/list` 和 `tools/call` 都不需要先做 `initialize` 握手，所以这条命令可以直接当健康检查用。
+响应直接返回 JSON-RPC 对象。`tools/list` 成功时会列出全部 14 个工具。由于服务是无状态的，`tools/list` 和 `tools/call` 都不需要先做 `initialize` 握手，所以这条命令可以直接当健康检查用。
 
 失败时长这样：
 

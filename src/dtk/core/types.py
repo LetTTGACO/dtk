@@ -241,6 +241,7 @@ class Scope(StrEnum):
     TIKTOK_READ = "tiktok:read"
     BILIBILI_READ = "bilibili:read"
     IDENTITY_MANAGE = "identity:manage"
+    COLLECTION_SUBSCRIBE = "collection:subscribe"
     #: Read what this instance has already stored. Separate from the platform
     #: read scopes on purpose: an operator may open a platform endpoint to
     #: unauthenticated callers, and "read douyin" must not thereby become "read

@@ -492,19 +492,33 @@ TikTok 的主页链接里是 `@handle`，作品列表接口不接受它，所以
 
 ## 收藏订阅的通知与材料回读
 
-在 **订阅列表 → 收藏列表** 中为目标收藏夹选择处理方式和通知渠道。第一次完整扫描只登记已有作品。后续扫描发现新增作品时，DTK 按该订阅的处理方式推进，在相应阶段向所选渠道发送 JSON Webhook。
+在 **订阅列表 → 收藏列表** 配置扫描和处理方式。第一次完整扫描只登记已有作品。之后每次发现新作品，DTK 都会按所选方式处理。有匹配的 [MCP 事件订阅](./12-mcp.md#list_collections)时，DTK 会向每个有效接收方发送 `collection.ready`。
 
-| 处理方式 | 发通知的时机 | `event` |
+| 处理方式 | 事件触发时机 | 可读取的材料 |
 | --- | --- | --- |
-| 仅监测 | 发现新作品后 | `collection.item.discovered` |
-| 自动下载 | 媒体下载完成后 | `collection.download.completed` |
-| 下载并转录 | 视频转录完成后 | `collection.transcript.completed` |
+| 仅监测 | 发现新作品 | 作品基本信息 |
+| 自动下载 | 媒体下载或文章保存完成 | 媒体或文章正文 |
+| 下载并转录 | 视频转录结束、图集下载完成或文章保存完成 | 可用的视频、转录稿、图集或文章正文 |
 
-抖音公开文章在「自动下载」和「下载并转录」模式下保存 Markdown 原文，成功后都发送 `collection.download.completed` 和 `content_kind=article`。接收方可用 `GET /api/v1/archive/douyin/{content_id}?include_article=true` 读取正文。图集在「下载并转录」模式下可返回 `transcription_status=skipped_image_album`，视频转录也可能返回 `no_text`。
+用视频的 `task_id` 调用 `get_task`、`get_transcript` 或 `get_frames`。`transcription_status` 为 `no_text` 或 `skipped_image_album` 时没有转录稿。抖音文章用 `content_id` 调用 `get_article` 读取已保存的 Markdown 原文。
 
-`subscription_id` 标识产生事件的 DTK 收藏订阅，`collection_id` 标识平台收藏夹，`content_id` 标识作品。视频完成通知中的 `task_id` 是 DTK 视频任务的长期 ID。用 `GET /api/v1/video-tasks/{task_id}` 查状态，转录完成后用 `GET /api/v1/video-tasks/{task_id}/transcript` 读稿。用 `GET /api/v1/video-tasks/{task_id}/frame?at_ms=<毫秒>` 读取可用源文件的 JPEG。
+在「处理与投递」中查看每个接收方的结果。「已接收」表示对方返回了 HTTP 2xx，任务执行结果要到客户端查看。重试只针对原来的失败投递，沿用 `eventId`，接收方可据此去重。新订阅从注册后就绪的作品开始接收。
 
-请求体的 `event_id` 同时放在 `X-DTK-Event-ID` 请求头里。DTK 重试投递时沿用原值，可用于接收端去重。订阅详情显示处理和通知状态，失败的通知可在该处重试。
+### 旧渠道切换与回退
+
+从本仓库的旧版本升级时，迁移会保留原有收藏配置、已处理材料和 Webhook 绑定。控制台不再提供收藏通知渠道管理。已有绑定的收藏夹会继续向原渠道发送，即使已经注册了 MCP 事件。新建且没有旧绑定的收藏夹直接使用原生事件。
+
+1. 先备份数据库。给受信任的客户端授予 `collection:subscribe`。该权限覆盖本实例现在和以后配置的所有收藏夹，也包括使用登录身份监测的收藏夹。
+2. 用 `list_collections` 找到目标行的 `id`，在客户端为它注册 `collection.ready`。在控制台核对有效订阅。准备切换时，等待该夹的扫描、材料处理和在途通知结束，核清失败或结果未知的请求。
+3. 在仓库根目录执行以下命令。将 `DTK_COLLECTION_ID` 设为上一步得到的 DTK 收藏订阅 UUID。按部署情况调整 Compose 项目名和配置文件。
+
+```sh
+docker compose --env-file .env -p dtk -f docker/compose.yml exec api \
+  dtk collection-route "${DTK_COLLECTION_ID:?请先设置 DTK 收藏订阅 UUID}" --native
+```
+
+4. 添加一条新作品，核对客户端收到事件并执行任务。新订阅只接收切换后就绪的事件。订阅到期时不会自动切回原渠道。
+5. 如需回退，先确认原渠道仍有效、原生投递已结束，再将同一命令末尾的 `--native` 改为 `--legacy`。该命令仅用于仍有旧绑定的收藏夹。
 
 ## 设置项参考
 

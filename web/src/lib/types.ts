@@ -60,6 +60,7 @@ export const SCOPES = [
   'tiktok:read',
   'bilibili:read',
   'identity:manage',
+  'collection:subscribe',
   'archive:read',
   'archive:export',
   'media:read',

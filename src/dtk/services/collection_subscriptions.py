@@ -19,7 +19,7 @@ from dtk.db.models import (
     CollectionSubscriptionItem,
     Task,
 )
-from dtk.services import tasks
+from dtk.services import mcp_events, tasks
 
 SCAN_ENDPOINT: Final = "collection.scan"
 PREVIEW_ENDPOINT: Final = "collection.preview"
@@ -143,7 +143,7 @@ async def record(
         discovered.update(await session.scalars(statement))
     if baseline:
         row.baseline_at = now
-    elif row.mode != CollectionMode.WATCH.value or row.channel_id:
+    elif discovered or row.mode != CollectionMode.WATCH.value:
         monitor_only = row.mode == CollectionMode.WATCH.value
         article_ids = {item["content_id"] for item in items if item.get("kind") == "article"}
         if article_ids and not monitor_only:
@@ -172,17 +172,22 @@ async def record(
                     next_run_at=now,
                 )
             )
-        session.add_all(
+        ready = monitor_only and row.legacy_channel is None
+        records = [
             CollectionProcessing(
+                id=uuid.uuid4(),
                 subscription_id=row.id,
                 content_id=item["content_id"],
                 content_kind=item.get("kind"),
                 title=item["title"],
                 web_url=item["web_url"],
                 mode=row.mode,
-                channel_id=row.channel_id,
+                channel_id=row.legacy_channel,
+                finished_at=now if ready else None,
                 state=(
-                    "notifying"
+                    "done"
+                    if ready
+                    else "notifying"
                     if monitor_only
                     else SAVING_ARTICLE
                     if item["content_id"] in article_ids
@@ -193,7 +198,11 @@ async def record(
             )
             for item in items
             if item["content_id"] in discovered
-        )
+        ]
+        session.add_all(records)
+        if ready and records:
+            await session.flush()
+            await mcp_events.enqueue(session, row, records)
     row.items = [
         {**item, "is_new": not baseline and item["content_id"] in discovered} for item in items
     ]

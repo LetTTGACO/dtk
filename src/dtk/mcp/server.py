@@ -1,6 +1,6 @@
 """Building and running the MCP server.
 
-The server is a thin registration layer: it binds the ten tool methods to the
+The server is a thin registration layer: it binds the tool methods to the
 SDK and hands them a context. Everything else - waiting, prose, routing - lives
 in the modules those tools call, so the transport in use never changes what a
 tool does.
@@ -47,6 +47,7 @@ from dtk.core.logging import configure, get_logger
 from dtk.core.redis import close_redis, init_redis
 from dtk.identity.pool import IdentityPool
 from dtk.mcp.context import McpContext
+from dtk.mcp.events import CollectionEvents, advertise
 from dtk.mcp.gateway import (
     ServiceHistoryReader,
     ServicePoolReporter,
@@ -65,16 +66,22 @@ SERVER_NAME: Final = "dtk"
 INSTRUCTIONS: Final = (
     "Douyin, TikTok and Bilibili data, served from a self-hosted identity pool.\n"
     "\n"
-    "Start from parse_url when you have a link; use get_video, get_user, "
-    "list_user_posts and list_comments when you already have ids. Ids are always "
-    "strings.\n"
+    "Start with parse_url for a link. With IDs, use get_video, get_user, "
+    "list_user_posts or list_comments. IDs are strings.\n"
     "\n"
-    "Use download_media to store media, then pass its task_id to get_task, get_video "
-    "or transcribe_video. Wait for transcription with get_task(stage='transcription'), "
-    "then use get_transcript or get_frames.\n"
+    "For direct video analysis, use the platform CDN URL from parse_url "
+    "(data.media.video.url) or get_video (post.data.media.video.url) when available. "
+    "Check media.access for referer and session_bound. No DTK download is required.\n"
+    "To save media, use download_media and check get_task with the returned task_id. "
+    "Reuse existing tasks and materials.\n"
+    "For screenshots, call get_frames with the completed download's task_id and "
+    "at_ms. No transcription is required.\n"
+    "For text, use get_transcript if available. Otherwise call transcribe_video "
+    "on a completed video download. Use the returned task_id with "
+    "get_task(stage='transcription', wait_seconds=45) until done, then call get_transcript.\n"
     "\n"
-    "A pending platform query returns a result_id. Pass it to get_task(result_id=...) "
-    "to collect the result.\n"
+    "Pass a pending query's result_id (post.result_id for get_video) to "
+    "get_task(result_id=...) to collect the result.\n"
     "\n"
     "When a call fails, read the message: it says whether a retry can help. If it "
     "says it cannot, change the request instead of repeating it. pool_status "
@@ -84,12 +91,16 @@ INSTRUCTIONS: Final = (
 )
 
 
-def build_server(context: McpContext, *, name: str = SERVER_NAME) -> MCPServer:
+def build_server(
+    context: McpContext, *, name: str = SERVER_NAME, events: CollectionEvents | None = None
+) -> MCPServer:
     """Register the tool set against a new server instance."""
     server: MCPServer = MCPServer(
         name=name,
         version=__version__,
         instructions=INSTRUCTIONS,
+        extensions=[events] if events else [],
+        middleware=[advertise] if events else [],
     )
     tools = ToolSet(context)
     for method in TOOL_METHODS:

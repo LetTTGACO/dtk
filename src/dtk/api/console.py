@@ -71,6 +71,8 @@ RESERVED_ROOTS = (
     "/redoc",
     "/openapi.json",
     "/mcp",
+    # MCP clients interpret a 200 here as OAuth metadata and try to parse JSON.
+    "/.well-known",
 )
 
 

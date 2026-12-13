@@ -30,9 +30,9 @@ from dtk.core.crypto import new_api_key
 from dtk.core.errors import ForbiddenScope, InvalidParam, NotFound
 from dtk.core.logging import get_logger
 from dtk.core.types import Scope, UserRole
-from dtk.db.models import ApiKey, User
+from dtk.db.models import ApiKey, McpSubscription, User
 from dtk.db.repositories import ApiKeyRepository
-from dtk.services import demo
+from dtk.services import demo, mcp_events
 
 log = get_logger(__name__)
 
@@ -291,6 +291,9 @@ async def update_key(
         if sorted(scopes) != sorted(before["scopes"]):
             key.scopes = scopes
             changed.append("scopes")
+            if not {Scope.ADMIN.value, Scope.COLLECTION_SUBSCRIBE.value}.intersection(scopes):
+                await session.flush()
+                await mcp_events.retire(session, McpSubscription.api_key_id == key_id)
     await session.flush()
 
     await audit(
@@ -332,6 +335,7 @@ async def revoke_key(
     if key is None:
         raise NotFound("no such API key")
     revoked = await keys.revoke(key_id)
+    await mcp_events.retire(request.state.db, McpSubscription.api_key_id == key_id)
     await audit(
         request,
         principal,
