@@ -4,6 +4,14 @@
 
 DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集数据和下载文件保存在自己的机器上，也可以通过 REST 或 MCP 读取。
 
+## 收藏一个视频，让 ChatGPT Dot 主动找你聊
+
+把视频加入指定收藏夹，DTK 会自动下载并转录。Dot 读完转录稿、看过关键画面后，会主动发来私聊。想[从零接入 Dot](./AGENT-SETUP.md)，把下面这段话发给能操作你电脑或服务器的 Agent。
+
+> 请按这份指南帮我从零部署 DTK，接入我的 ChatGPT Dot。用一次真实收藏验证，直到我收到 Dot 根据视频内容发来的私聊。
+>
+> https://github.com/LetTTGACO/dtk/blob/main/AGENT-SETUP.md
+
 ## DTK 1.0.0
 
 - 让支持 MCP Events 的客户端订阅收藏夹。新视频转录完成后，客户端可以通过同一连接读稿、取帧和分析内容。[配置事件订阅](./documents/zh/12-mcp.md#list_collections)

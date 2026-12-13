@@ -29,11 +29,12 @@ with a headless browser kept as a fallback and as a drift detector for Douyin
 and TikTok; it never signs Bilibili. Bilibili guest identities are minted over
 plain HTTP, so a Bilibili pool needs no browser container.
 
-This file follows the llmstxt.org convention. Every page below exists in English
-and Simplified Chinese and the two say the same thing.
+This file follows the llmstxt.org convention. The numbered reference guides
+are available in English and Simplified Chinese.
 
 ## Start here
 
+- [Set up DTK for ChatGPT Dot](https://github.com/LetTTGACO/dtk/blob/main/AGENT-SETUP.md): Start here for a fresh install that turns new collection items into private Dot discussions. Follow this agent guide in Chinese, communicate in the user's language, and verify a real save through `collection.ready` and Dot's reply.
 - [README (English)](https://github.com/LetTTGACO/dtk/blob/main/README.md): What it is, what it fetches, which links it accepts, and the Docker quick start.
 - [README (简体中文)](https://github.com/LetTTGACO/dtk/blob/main/README.zh-CN.md): 同上，中文版。
 - [Documentation index](https://github.com/LetTTGACO/dtk/blob/main/documents/README.md): All 18 pages, grouped by what you are trying to do.
