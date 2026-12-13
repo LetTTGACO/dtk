@@ -7,18 +7,18 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "Evil0ctal" }]
 
 dependencies = [
-    "fastapi>=0.165.0",
-    "uvicorn[standard]>=0.54.0",
+    "fastapi>=0.165.1",
+    "uvicorn[standard]>=0.55.0",
     "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.3",
-    "sqlalchemy[asyncio]>=2.1.9",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "asyncpg>=0.32.0",
     "alembic>=1.20.1",
     "redis[hiredis]>=8.2.0",
     "wreq>=0.13.0,<1.0",
     "httpx[socks]>=0.29.0",
     "structlog>=24.4",
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     "argon2-cffi>=23.1",
     "typer>=0.29.3",
     "rich>=13.7",
