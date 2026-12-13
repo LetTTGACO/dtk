@@ -46,6 +46,7 @@ const TOOLS = [
   'get_transcript',
   'get_frames',
   'get_article',
+  'list_collections',
 ] as const
 
 type ClientId = 'claudeCode' | 'claudeDesktop' | 'codex' | 'cherry' | 'generic' | 'stdio'

@@ -39,6 +39,7 @@ from dtk.core.logging import get_logger
 from dtk.core.types import PLATFORM_READ_SCOPES, Platform, Scope
 from dtk.identity.pool import IdentityPool
 from dtk.mcp.context import EndpointHealth, McpContext, PoolSnapshot
+from dtk.mcp.events import CollectionEvents
 from dtk.mcp.gateway import (
     ServiceHistoryReader,
     ServicePoolReporter,
@@ -59,6 +60,7 @@ DEFAULT_PATH: Final = "/mcp"
 #: scope" first and the resolved platform second.
 READ_SCOPES: Final[tuple[Scope, ...]] = (
     *PLATFORM_READ_SCOPES,
+    Scope.COLLECTION_SUBSCRIBE,
     Scope.ARCHIVE_READ,
     Scope.MEDIA_READ,
     Scope.MEDIA_WRITE,
@@ -300,8 +302,10 @@ def mount(
     guarded by :class:`ApiKeyGuard`, so it authenticates exactly like the REST
     surface it sits beside.
     """
-    server = build_server(context or app_context(app))
-    http_app = create_http_app(server, stateless=stateless)
+    server = build_server(
+        context or app_context(app), events=CollectionEvents(lambda: app.state.cipher)
+    )
+    http_app = create_http_app(server, stateless=stateless, json_response=True)
     app.mount(path, ApiKeyGuard(http_app, scopes=scopes))
     _redirect_bare_path(app, path)
     _chain_lifespan(app, http_app)

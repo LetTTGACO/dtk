@@ -983,6 +983,16 @@ class ToolSet:
             frame_id=_uuid(frame_id, "frame_id") if frame_id is not None else None,
         )
 
+    async def list_collections(self, context: Context | None = None) -> dict[str, Any]:
+        """List configured DTK collections. Match platform and name, then use id as subscription_id in collection.ready. Ask if several match."""
+        return await self._guarded(self._list_collections(context))
+
+    async def _list_collections(self, context: Context | None) -> dict[str, Any]:
+        from dtk.services.mcp_events import collections
+
+        self._require(context, Scope.COLLECTION_SUBSCRIBE)
+        return await collections()
+
     async def get_article(
         self,
         content_id: Annotated[
@@ -1114,6 +1124,7 @@ TOOL_METHODS: Final[tuple[str, ...]] = (
     "get_transcript",
     "get_frames",
     "get_article",
+    "list_collections",
 )
 
 

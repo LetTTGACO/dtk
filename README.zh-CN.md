@@ -48,7 +48,7 @@ DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集
 
 ## 🤖 让 AI agent 来用：MCP
 
-默认用 Docker Compose 部署后，Claude Code、Claude Desktop、Codex CLI、Cherry Studio 等客户端用一把 DTK API Key 连到 `/mcp/` 即可。接口提供 13 个工具，能调用哪些由 Key 的权限决定。需要下载或转录时，启用对应的 Compose 服务。
+默认用 Docker Compose 部署后，Claude Code、Claude Desktop、Codex CLI、Cherry Studio 等客户端用一把 DTK API Key 连到 `/mcp/` 即可。接口提供 14 个工具，能调用哪些由 Key 的权限决定。需要下载或转录时，启用对应的 Compose 服务。
 
 ```bash
 claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
@@ -68,6 +68,7 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 | `get_task` | 用 `task_id` 查询或等待媒体任务，用 `result_id` 取回后台查询结果 |
 | `get_transcript` · `get_frames` | 读取带时间轴的转录，或一次读取最多六张 JPEG |
 | `get_article` | 读取已保存抖音文章的 Markdown 原文 |
+| `list_collections` | 列出 DTK 已配置的收藏夹，供 MCP Events 订阅 |
 
 下载并转录视频时，先调用 `download_media`，用返回的 `task_id` 调用 `get_task` 等下载完成。然后调用 `transcribe_video`，再用 `get_task` 等待 `transcription` 阶段完成，最后用 `get_transcript` 读取正文。
 

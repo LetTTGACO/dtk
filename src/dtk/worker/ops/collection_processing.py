@@ -20,6 +20,7 @@ from dtk.services import (
     collection_channels,
     download_requests,
     downloads,
+    mcp_events,
     transcription_requests,
     transcriptions,
     video_tasks,
@@ -303,6 +304,17 @@ async def run(
         else:
             log.exception("collection.processing.failed", event_id=str(event_id))
             _finish(row, error="could not advance collection processing")
+    else:
+        # Let a DB failure roll back both writes. The processing loop can retry
+        # the final transition without classifying a storage fault as media failure.
+        if row.state == "done" and row.channel_id is None:
+            if row.transcription_status == CollectionTranscriptionStatus.SKIPPED_ARTICLE:
+                row.content_kind = "article"
+            else:
+                row.content_kind = await _saved_media_kind(session, row, subscription.platform)
+                if row.content_kind == ContentKind.VIDEO.value and row.video_task_id is None:
+                    await _register_video_completion(session, row)
+            await mcp_events.enqueue(session, subscription, [row])
     return {"event_id": str(event_id), "state": row.state}
 
 

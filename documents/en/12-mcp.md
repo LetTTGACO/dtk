@@ -5,7 +5,7 @@
 > console, with an identity pool that maintains itself.
 > [All docs](../README.md) · [中文](../zh/12-mcp.md)
 
-This page shows you how to point an AI client — Claude Code, Claude Desktop, Codex CLI, Cherry Studio, or anything else that speaks MCP — at your own instance, what the 13 tools do, and how to read what comes back. After this you should be able to configure a client, verify the connection with `curl`, and recognise the two mistakes that account for most failed connections.
+This page shows you how to point an AI client — Claude Code, Claude Desktop, Codex CLI, Cherry Studio, or anything else that speaks MCP — at your own instance, what the 14 tools do, and how to read what comes back. After this you should be able to configure a client, verify the connection with `curl`, and recognise the two mistakes that account for most failed connections.
 
 ## What the MCP endpoint is
 
@@ -17,7 +17,7 @@ The practical consequences:
 - A cached answer is served from the same cache. If your agent asks for a post that a console user fetched two minutes ago, no upstream request happens.
 - Changing a runtime setting (for example `api.mcp_tool_timeout`) reaches the MCP server without a restart, because the tools read the config through a hot-reloaded callable.
 
-The default [Docker Compose deployment](./02-installation.md) includes all 13 tools at `/mcp/`. Enable the downloader and transcriber profiles to run download and transcription jobs. The two write tools, `download_media` and `transcribe_video`, each require their own write scope. `pool_status` reports aggregate health, without exposing identities, cookies or proxy credentials.
+The default [Docker Compose deployment](./02-installation.md) includes all 14 tools at `/mcp/`. Enable the downloader and transcriber profiles to run download and transcription jobs. The two write tools, `download_media` and `transcribe_video`, each require their own write scope. `pool_status` reports aggregate health, without exposing identities, cookies or proxy credentials.
 
 ## The endpoint address
 
@@ -28,9 +28,9 @@ The default [Docker Compose deployment](./02-installation.md) includes all 13 to
 | URL with the default compose binding | `http://127.0.0.1:8000/mcp/` |
 | Session mode | stateless: no `Mcp-Session-Id` to keep, no `initialize` handshake required before a call |
 | Authentication | an API key, in `Authorization: Bearer …` or `X-API-Key: …` |
-| Required `Accept` | `application/json, text/event-stream` |
+| Required `Accept` | `application/json` |
 | Server name / version | `dtk` / the installed package version |
-| Tools | 13; `download_media` and `transcribe_video` are the write tools |
+| Tools | 14; `download_media` and `transcribe_video` are the write tools |
 | Language of tool text | always English |
 
 **Keep the trailing slash.** `/mcp/` is the endpoint; `/mcp` answers `307 Temporary Redirect` to it. A well-behaved client re-sends the POST body on a 307 and never notices, but a client that follows the redirect with a GET, or that does not follow it at all, fails with something that reads like an authentication problem. Configure the slash and the question never comes up.
@@ -45,7 +45,7 @@ The endpoint accepts an API key and nothing else.
 
 - **Header:** either `Authorization: Bearer dtk_…` or `X-API-Key: dtk_…`. Both are checked before the JSON-RPC body is looked at.
 - **The console session cookie is refused.** A cookie is presented automatically by a browser; a key is presented deliberately by a program. Accepting the cookie here would make the MCP endpoint reachable by anything able to make a request from inside a signed-in browser.
-- **A key needs a scope used by an MCP tool.** The endpoint accepts platform-read, media, transcription, `archive:read` or `admin`.
+- **A key needs a scope used by an MCP tool.** The endpoint accepts platform-read, media, transcription, `archive:read`, `collection:subscribe` or `admin`.
 - **Rate limiting is the same limiter as REST**, keyed on the API key: `api.default_rate_limit_per_min` (default **120** requests per minute) unless the key carries its own limit. Note that each JSON-RPC call is one HTTP request, so `initialize`, `tools/list` and every `tools/call` each count.
 - **Opening endpoints to anonymous callers does not open MCP.** The "endpoint access" feature applies to REST paths; the MCP guard requires a real key regardless.
 
@@ -76,6 +76,7 @@ Create one key under **Access → API keys** in the console, or via `POST /api/v
 | `get_transcript` | Read text and timed segments | none |
 | `get_frames` | Read JPEG frames | none |
 | `get_article` | Read a saved Douyin article | none |
+| `list_collections` | List configured collections for MCP Events | none |
 
 The endpoint names in the third column are the same keys the scheduler, the circuit breaker, the health board and the request log use, so a tool call an agent made is straightforward to find in [Operations](./10-operations.md).
 
@@ -217,6 +218,14 @@ Pass `task_id` or `transcription_id` with `at_ms` containing one to six playback
 
 Pass a saved Douyin article's numeric string `content_id`. Returns `article_id`, `title`, and the original `markdown`. The key needs `archive:read`.
 
+### `list_collections`
+
+Connect to `/mcp/` over HTTP with a key that has `collection:subscribe`. This read-only tool takes no arguments. Match `platform` and `name`, clarify ambiguous matches and ask the user to add missing collections in the console. `enabled` describes scanning and `mode` describes processing.
+
+An MCP Events client discovers `collection.ready` via `events/list`. For `events/subscribe`, use the selected DTK row's `id` as `arguments.subscription_id`. The client supplies a public HTTPS callback and signing secret, answers the verification challenge and renews before `refreshBefore`. Each registration lasts up to 24 hours. Cancel via `events/unsubscribe`. Manage prompts and task schedules in the client.
+
+Grant `transcription:read` for transcripts, `media:read` for frames and `archive:read` for articles. See [Collection notifications and reading saved material](./08-downloads-and-library.md#collection-notifications-and-reading-saved-material).
+
 ## Reading a result
 
 Platform queries typically return `data`. A page contains `items`, `cursor`, and `has_more`. Some results include `cached`, or `guest_fallback` and a `note` explaining limits on a page fetched as a guest.
@@ -286,6 +295,7 @@ The transport can only check that the key reads *something*, because the platfor
 | `media:read` | Checks durable tasks, reads JPEGs, and issues temporary video links |
 | `transcription:write` | Reads saved transcripts and permits `transcribe_video` for operators and administrators |
 | `transcription:read` | Reads saved transcripts. Reading frames by transcription ID also needs `media:read` |
+| `collection:subscribe` | List and subscribe to every collection configured on this instance, including those monitored with a signed-in account and those added later. Reading saved material requires separate scopes. |
 | `archive:read` | Reads saved Douyin articles |
 | `admin` | Permits everything, including every platform |
 | anything else alone | Endpoint refused with `FORBIDDEN_SCOPE` |
@@ -395,7 +405,7 @@ curl -sS -X POST http://127.0.0.1:8000/mcp/ \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-The streaming response contains a `data:` line with the JSON-RPC payload. A successful `tools/list` names all 13 tools. Because the server is stateless, `tools/list` and `tools/call` work without an `initialize` handshake first, which makes this a one-line health check.
+The response body is a JSON-RPC object. A successful `tools/list` names all 14 tools. Because the server is stateless, `tools/list` and `tools/call` work without an `initialize` handshake first, which makes this a one-line health check.
 
 What the failures look like:
 

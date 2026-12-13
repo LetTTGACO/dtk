@@ -8,7 +8,7 @@ and the in-flight coalescing that protect the identity pool
 
 Two things to know before extending this package:
 
-* **Thirteen tools.** Each additional tool measurably lowers an
+* **Fourteen tools.** Each additional tool measurably lowers an
   agent's selection accuracy, so a new capability is an argument to an existing
   tool before it is a new one. download_media and transcribe_video are separate
   because they change this instance, and each has its own write scope.

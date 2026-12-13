@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import Field
 from sqlalchemy import func, select
 
@@ -26,7 +26,13 @@ from dtk.api.routes.support import (
 from dtk.core.errors import InvalidParam, NotConfigured, NotFound
 from dtk.core.types import CollectionMode, Platform, TaskState
 from dtk.db.models import CollectionProcessing, CollectionSubscription, Identity, Task
-from dtk.services import collection_channels, collection_processing, download_requests, tasks
+from dtk.services import (
+    collection_channels,
+    collection_processing,
+    download_requests,
+    mcp_events,
+    tasks,
+)
 from dtk.services import collection_subscriptions as subscriptions
 
 router = APIRouter(prefix="/collection-subscriptions")
@@ -178,7 +184,10 @@ async def list_subscriptions(request: Request, principal: Principal = Depends(re
     )
     if not handles_credentials(principal):
         statement = statement.where(CollectionSubscription.identity_id.is_(None))
-    rows = await session.execute(statement)
+    rows = (await session.execute(statement)).all()
+    ids = [row.id for row, _, _, _ in rows]
+    receivers = await mcp_events.subscriptions_for(session, ids)
+    summaries = await mcp_events.summary(session, ids)
     config = request.app.state.config
     return ok(
         request,
@@ -188,8 +197,11 @@ async def list_subscriptions(request: Request, principal: Principal = Depends(re
                     **subscriptions.as_dict(row, task),
                     "identity_note": note,
                     "delivery_failures": failures,
+                    "mcp_count": len(receivers.get(row.id, [])),
+                    "legacy": bool(row.legacy_channel),
+                    **summaries.get(row.id, {"last_delivery": None, "mcp_failures": 0}),
                 }
-                for row, task, note, failures in rows.tuples()
+                for row, task, note, failures in rows
             ],
             "min_interval_seconds": int(config.get("watchlist.collection_min_interval_seconds")),
             "default_interval_seconds": _interval(request, None),
@@ -369,6 +381,58 @@ async def test_channel(
 
 
 @router.get(
+    "/activity",
+    summary="Review collection processing and delivery",
+    openapi_extra={I18N_KEY: "collection_activity"},
+)
+async def activity(
+    request: Request,
+    principal: Principal = Depends(read_admin),
+    search: str = Query("", max_length=200, description="Match a work title or folder name."),
+    platform: CollectionPlatform | None = Query(
+        None, description="Limit to one collection platform."
+    ),
+    failed: bool = Query(False, description="Only show work with failed deliveries."),
+    offset: int = Query(0, ge=0, description="Rows to skip."),
+) -> Any:
+    """Search recent work and its individual delivery receipts across visible folders."""
+    items = await collection_processing.recent(
+        request.state.db,
+        include_private=handles_credentials(principal),
+        failed=failed,
+        search=search,
+        platform=platform,
+        offset=offset,
+    )
+    return ok(request, {"items": items})
+
+
+@router.post(
+    "/{subscription_id}/deliveries/{delivery_id}/retry",
+    summary="Retry one failed MCP delivery",
+    openapi_extra={I18N_KEY: "mcp_delivery_retry"},
+)
+async def retry_mcp(
+    request: Request,
+    subscription_id: SubscriptionId,
+    delivery_id: Annotated[uuid.UUID, Path(description="The individual delivery ID.")],
+    principal: Principal = Depends(manage_pool),
+) -> Any:
+    """Retry only the failed recipient while the original subscription remains valid."""
+    session = request.state.db
+    await mcp_events.retry(session, subscription_id, delivery_id)
+    await audit(
+        request,
+        principal,
+        "mcp_delivery.retried",
+        target_type="mcp_delivery",
+        target_id=str(delivery_id),
+    )
+    await session.commit()
+    return ok(request, {"id": str(delivery_id)})
+
+
+@router.get(
     "/{subscription_id}",
     summary="Read a subscription and its last complete scan",
     openapi_extra={I18N_KEY: "collection_subscription_detail"},
@@ -388,6 +452,7 @@ async def detail(
         if row.identity_id is not None
         else None
     )
+    result["receivers"] = (await mcp_events.subscriptions_for(session, [row.id])).get(row.id, [])
     result["processing"] = await collection_processing.recent(session, row.id)
     return ok(request, result)
 
@@ -411,12 +476,10 @@ async def update(
     )
     if body.mode is not None and body.mode.value != row.mode:
         _check_mode(request, body.mode)
-    if body.channel_id:
-        await collection_channels.get(session, body.channel_id)
+    if "channel_id" in body.model_fields_set and body.channel_id != row.channel_id:
+        raise InvalidParam("use collection-route to switch delivery after draining in-flight work")
     if body.mode is not None:
         row.mode = body.mode.value
-    if "channel_id" in body.model_fields_set:
-        row.channel_id = body.channel_id
     if "label" in body.model_fields_set:
         row.label = (body.label or "").strip() or None
     if interval is not None:

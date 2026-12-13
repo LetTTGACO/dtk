@@ -492,19 +492,19 @@ TikTok 的主页链接里是 `@handle`，作品列表接口不接受它，所以
 
 ## 收藏订阅的通知与材料回读
 
-在 **订阅列表 → 收藏列表** 中为目标收藏夹选择处理方式和通知渠道。第一次完整扫描只登记已有作品。后续扫描发现新增作品时，DTK 按该订阅的处理方式推进，在相应阶段向所选渠道发送 JSON Webhook。
+在 **订阅列表 → 收藏列表** 配置扫描和处理方式。第一次完整扫描只登记已有作品。之后每次发现新作品，DTK 都会按所选方式处理。有匹配的 [MCP 事件订阅](./12-mcp.md#list_collections)时，DTK 会向每个有效接收方发送 `collection.ready`。
 
-| 处理方式 | 发通知的时机 | `event` |
+| 处理方式 | 事件触发时机 | 可读取的材料 |
 | --- | --- | --- |
-| 仅监测 | 发现新作品后 | `collection.item.discovered` |
-| 自动下载 | 媒体下载完成后 | `collection.download.completed` |
-| 下载并转录 | 视频转录完成后 | `collection.transcript.completed` |
+| 仅监测 | 发现新作品 | 作品基本信息 |
+| 自动下载 | 媒体下载或文章保存完成 | 媒体或文章正文 |
+| 下载并转录 | 视频转录结束、图集下载完成或文章保存完成 | 可用的视频、转录稿、图集或文章正文 |
 
-抖音公开文章在「自动下载」和「下载并转录」模式下保存 Markdown 原文，成功后都发送 `collection.download.completed` 和 `content_kind=article`。接收方可用 `GET /api/v1/archive/douyin/{content_id}?include_article=true` 读取正文。图集在「下载并转录」模式下可返回 `transcription_status=skipped_image_album`，视频转录也可能返回 `no_text`。
+用视频的 `task_id` 调用 `get_task`、`get_transcript` 或 `get_frames`。`transcription_status` 为 `no_text` 或 `skipped_image_album` 时没有转录稿。抖音文章用 `content_id` 调用 `get_article` 读取已保存的 Markdown 原文。
 
-`subscription_id` 标识产生事件的 DTK 收藏订阅，`collection_id` 标识平台收藏夹，`content_id` 标识作品。视频完成通知中的 `task_id` 是 DTK 视频任务的长期 ID。用 `GET /api/v1/video-tasks/{task_id}` 查状态，转录完成后用 `GET /api/v1/video-tasks/{task_id}/transcript` 读稿。用 `GET /api/v1/video-tasks/{task_id}/frame?at_ms=<毫秒>` 读取可用源文件的 JPEG。
+在「处理与投递」中查看每个接收方的结果。「已接收」表示对方返回了 HTTP 2xx，任务执行结果要到客户端查看。重试只针对原来的失败投递，沿用 `eventId`，接收方可据此去重。新订阅从注册后就绪的作品开始接收。
 
-请求体的 `event_id` 同时放在 `X-DTK-Event-ID` 请求头里。DTK 重试投递时沿用原值，可用于接收端去重。订阅详情显示处理和通知状态，失败的通知可在该处重试。
+升级前已绑定旧渠道的收藏夹沿用原投递路径，直至管理员逐个切换。
 
 ## 设置项参考
 

@@ -54,6 +54,8 @@ TABLES = (
     "video_task_archive_frames",
     "video_task_archives",
     "video_tasks",
+    "mcp_deliveries",
+    "mcp_subscriptions",
     "collection_processing",
     "collection_subscription_items",
     "collection_subscriptions",

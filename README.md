@@ -53,7 +53,7 @@ are built in; none of them needs another service.
 
 ## 🤖 Let an AI agent use it: MCP
 
-With the default Docker Compose deployment, connect Claude Code, Claude Desktop, Codex CLI, Cherry Studio or another MCP client to `/mcp/` using one DTK API key. The key's scopes determine which of the 13 tools it can call. Enable the downloader and transcriber profiles to run those jobs.
+With the default Docker Compose deployment, connect Claude Code, Claude Desktop, Codex CLI, Cherry Studio or another MCP client to `/mcp/` using one DTK API key. The key's scopes determine which of the 14 tools it can call. Enable the downloader and transcriber profiles to run those jobs.
 
 ```bash
 claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
@@ -73,6 +73,7 @@ claude mcp add --transport http dtk http://127.0.0.1:8000/mcp/ \
 | `get_task` | Check or wait for a media task by `task_id`, or collect a background query by `result_id` |
 | `get_transcript` · `get_frames` | Read a timestamped transcript or up to six JPEG frames |
 | `get_article` | Read the original Markdown of a saved Douyin article |
+| `list_collections` | List configured collections for MCP Events |
 
 To download and transcribe a video, call `download_media` and use its `task_id` with `get_task` to wait for the download. Call `transcribe_video`, wait for the `transcription` stage with `get_task`, then read the text with `get_transcript`.
 

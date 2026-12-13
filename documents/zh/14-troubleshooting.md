@@ -1076,7 +1076,7 @@ python -m dtk.mcp
 
 它自己管理数据库、Redis 和配置的生命周期，所以需要与容器同样的那套 `DTK_*` 环境变量。注意在 stdio 模式下 stdout **就是** JSON-RPC 通道——日志在任何东西写日志之前就被移到了 stderr，往 stdout 里多写一行就会把流搞坏。
 
-13 个工具及所需权限见 [MCP 与 AI 客户端](./12-mcp.md)。
+14 个工具及所需权限见 [MCP 与 AI 客户端](./12-mcp.md)。
 
 ---
 

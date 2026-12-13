@@ -165,6 +165,7 @@ class TestRegistration:
             "get_transcript",
             "get_frames",
             "get_article",
+            "list_collections",
         }
         assert set(tools) == set(TOOL_NAMES)
 

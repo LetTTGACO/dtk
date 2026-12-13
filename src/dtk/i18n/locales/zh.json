@@ -702,6 +702,14 @@
         "summary": "测试收藏通知渠道",
         "description": "向已保存的接收端发送测试事件。"
       },
+      "collection_activity": {
+        "summary": "查询收藏处理与投递",
+        "description": "按收藏夹或作品名查询有权查看的处理记录及各接收方的投递结果。"
+      },
+      "mcp_delivery_retry": {
+        "summary": "重试一条失败的 MCP 投递",
+        "description": "原订阅仍有效时，只向失败的接收方重试。"
+      },
       "collection_delivery_retry": {
         "summary": "重试收藏完成通知",
         "description": "用已保存的渠道重投同一个事件。"
@@ -837,6 +845,9 @@
       "enabled": "仅返回已启用的条目，或仅返回已暂停的。",
       "endpoint": "仅限该端点。",
       "channel_id": "通知渠道 ID。",
+      "search": "匹配作品标题或收藏夹名称。",
+      "failed": "仅显示有失败投递的作品。",
+      "delivery_id": "单个接收方的投递记录 ID。",
       "event_id": "完成事件 ID。",
       "subscription_id": "收藏夹订阅 ID。",
       "entry_id": "监控列表条目 ID。",

@@ -493,19 +493,19 @@ When a login expires, import a new session in the identity pool, then open **Edi
 
 ## Collection notifications and reading saved material
 
-In **Subscriptions → Collections**, choose a processing mode and a notification channel for the collection. The first complete scan records the works already in the collection. When a later scan finds a new work, DTK processes it according to the selected mode and sends a JSON webhook to the channel at the corresponding stage.
+In **Subscriptions → Collections**, choose the scan interval and processing mode. The first complete scan records a baseline. DTK processes new items on subsequent scans even when nobody subscribes. Each matching [MCP event subscription](./12-mcp.md#list_collections) receives `collection.ready` at the selected stage.
 
-| Mode | When DTK sends the notification | `event` |
+| Mode | When the event fires | Available material |
 | --- | --- | --- |
-| Monitor only | A new work is found | `collection.item.discovered` |
-| Download automatically | The media download completes | `collection.download.completed` |
-| Download and transcribe | The video transcription completes | `collection.transcript.completed` |
+| Watch only | A new item appears | Item metadata |
+| Download | Media or article saved | Media or article text |
+| Download and transcribe | Transcription finished, album downloaded or article saved | Available video, transcript, album or article text |
 
-For a public Douyin article, both download modes save the original Markdown and send `collection.download.completed` with `content_kind=article` after saving. A receiver can read the article with `GET /api/v1/archive/douyin/{content_id}?include_article=true`. Download and transcribe can also report `transcription_status=skipped_image_album` for an album or `no_text` for a video.
+Use a video's `task_id` with `get_task`, `get_transcript` or `get_frames`. A `transcription_status` of `no_text` or `skipped_image_album` indicates there is no transcript. For Douyin articles, call `get_article` with `content_id` to read the saved Markdown.
 
-`subscription_id` identifies the DTK collection subscription, `collection_id` identifies the collection on the platform, and `content_id` identifies the work. The `task_id` in a video completion notification is the durable DTK video task ID. Use `GET /api/v1/video-tasks/{task_id}` for status and `GET /api/v1/video-tasks/{task_id}/transcript` for the completed transcript. Use `GET /api/v1/video-tasks/{task_id}/frame?at_ms=<milliseconds>` to read a JPEG when the source is available.
+Check processing and delivery history for each receiver. An HTTP 2xx confirms receipt. Check the client for task execution. Retries target only the failed delivery and reuse `eventId` for deduplication. New subscriptions receive only items that become ready after registration.
 
-The request carries the same `event_id` in its JSON body and the `X-DTK-Event-ID` header. DTK reuses this ID on delivery retries so receivers can deduplicate. The subscription detail shows processing and notification status and lets you retry a failed notification.
+Collections bound to a channel before upgrade continue using that route until an administrator switches them individually.
 
 ## Settings reference
 

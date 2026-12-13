@@ -17,6 +17,7 @@ export const SCOPE_COPY: Record<Scope, string> = {
   'tiktok:read': 'tiktokRead',
   'bilibili:read': 'bilibiliRead',
   'identity:manage': 'identityManage',
+  'collection:subscribe': 'collectionSubscribe',
   'archive:read': 'archiveRead',
   'archive:export': 'archiveExport',
   'media:read': 'mediaRead',

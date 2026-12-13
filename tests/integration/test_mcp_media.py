@@ -182,7 +182,7 @@ async def test_mcp_media_pipeline(mcp_client, tmp_path, monkeypatch):
 
     catalog = await rpc(mcp_client, key, "tools/list")
     assert [item["name"] for item in catalog["tools"]] == list(TOOL_NAMES)
-    assert len(catalog["tools"]) == 13
+    assert len(catalog["tools"]) == 14
 
     async def tool(name, **args):
         return await call(mcp_client, key, name, **args)

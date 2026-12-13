@@ -1,6 +1,6 @@
 """Building and running the MCP server.
 
-The server is a thin registration layer: it binds the ten tool methods to the
+The server is a thin registration layer: it binds the tool methods to the
 SDK and hands them a context. Everything else - waiting, prose, routing - lives
 in the modules those tools call, so the transport in use never changes what a
 tool does.
@@ -47,6 +47,7 @@ from dtk.core.logging import configure, get_logger
 from dtk.core.redis import close_redis, init_redis
 from dtk.identity.pool import IdentityPool
 from dtk.mcp.context import McpContext
+from dtk.mcp.events import CollectionEvents, advertise
 from dtk.mcp.gateway import (
     ServiceHistoryReader,
     ServicePoolReporter,
@@ -90,12 +91,16 @@ INSTRUCTIONS: Final = (
 )
 
 
-def build_server(context: McpContext, *, name: str = SERVER_NAME) -> MCPServer:
+def build_server(
+    context: McpContext, *, name: str = SERVER_NAME, events: CollectionEvents | None = None
+) -> MCPServer:
     """Register the tool set against a new server instance."""
     server: MCPServer = MCPServer(
         name=name,
         version=__version__,
         instructions=INSTRUCTIONS,
+        extensions=[events] if events else [],
+        middleware=[advertise] if events else [],
     )
     tools = ToolSet(context)
     for method in TOOL_METHODS:

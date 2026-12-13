@@ -423,7 +423,7 @@ flagged; it already reaches everything.
 makes it the fastest way to answer "is anything still using this?" before
 revoking.
 
-## The eleven scopes
+## The twelve scopes
 
 A scope is a group of endpoints. A key reaches an endpoint if it holds any one
 of the scopes that endpoint accepts.
@@ -433,6 +433,7 @@ of the scopes that endpoint accepts.
 | `douyin:read` | Every Douyin read: `GET /api/v1/douyin/video`, `/video/comments`, `/video/comments/replies`, `/user`, `/user/posts`, `/user/likes`, `/user/collections`, `/user/bookmarks`, `/collection/posts`, `/mix/posts`, `/user/mixes`, `/video/related`, `/music`, `/music/posts`, `/hashtag`, `/live`, `/live/ranking`, `/live/status`, `/trending`; `POST /api/v1/parse` and `POST /api/v1/tasks/batch` for Douyin links; the signature tools `POST /api/v1/tools/sign`, `/decode`, `GET /api/v1/tools/parse-url`, `POST /api/v1/tools/parse-batch`; `POST /api/v1/archive/recheck` and `/archive/backfill`; and reading back the task any of those created. |
 | `tiktok:read` | The same set for TikTok without `/trending` and `/live/ranking`, plus `/user/reposts`, `/user/followers`, `/user/following`, `/collection` and `/hashtag/posts`, which only TikTok serves, and `/search/posts` and `/search/users`. A key holding only this is refused on `/api/v1/douyin/...`, over REST and over MCP alike. |
 | `bilibili:read` | Bilibili's reads: `GET /api/v1/bilibili/video`, `/video/comments`, `/video/comments/replies`, `/user`, `/user/posts`, `/user/collections`, `/collection/posts`, `/mix/posts`, `/user/mixes`, `/video/related`, `/search/posts`, `/search/users`, `/live`, `/trending`, and two that only Bilibili serves, `/video/parts` and `/popular`; `POST /api/v1/parse` and `POST /api/v1/tasks/batch` for Bilibili links; the same tools and archive calls as `douyin:read`; and reading back the task any of those created. The Douyin and TikTok routes Bilibili does not serve answer `UNSUPPORTED_CONTENT` — see [REST API guide](./11-api.md#bilibili). A key holding only this is refused on `/api/v1/douyin/...` and `/api/v1/tiktok/...`. |
+| `collection:subscribe` | List and subscribe to every collection configured on this instance, including those monitored with a signed-in account and those added later. Reading saved material requires separate scopes. |
 | `archive:read` | What this instance has already stored, answered from Postgres without touching a platform: `GET /api/v1/archive`, `/archive/stats`, `/archive/collections`, `GET /api/v1/archive/{platform}/{content_id}`. Separate from the platform scopes on purpose — opening a platform endpoint must not thereby open everything the instance has ever collected. |
 | `archive:export` | `GET /api/v1/archive/export`, which walks the whole archive in one request, and `POST /api/v1/archive/export`, which exports only the posts it names. It has its own scope because it is the single call that turns a read key into a copy of the database. |
 | `media:read` | The download records and their bytes: `GET /api/v1/downloads`, `/downloads/storage`, `/downloads/{download_id}` and `/downloads/{download_id}/files/{name}`. It also adds the stored-media block to the archive listing, `GET /api/v1/archive`. |

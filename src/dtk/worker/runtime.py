@@ -33,6 +33,7 @@ from dtk.db.models import Proxy as ProxyRow
 from dtk.identity.pool import IdentityPool
 from dtk.services import collection_processing
 from dtk.services.fetch import FetchService
+from dtk.worker import mcp_delivery
 from dtk.worker.loop import PeriodicLoop
 from dtk.worker.main import DatabaseTaskStore, SessionFactory, TaskWorker, WorkerOptions
 from dtk.worker.ops import OperationDeps, OperationRunner
@@ -347,6 +348,7 @@ async def build_runtime(
             jitter=0.0,
         ),
         PeriodicLoop("collection_processing", 5.0, queue_collection_processing),
+        PeriodicLoop("mcp_delivery", 5.0, lambda: mcp_delivery.tick(cipher)),
     ]
     closers: list[Callable[[], Any]] = [transport.close, prober.aclose, notifier.aclose]
     if downloader is not None:

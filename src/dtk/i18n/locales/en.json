@@ -702,6 +702,14 @@
         "summary": "Test a collection notification channel",
         "description": "Send a synthetic test event to the saved receiver."
       },
+      "collection_activity": {
+        "summary": "Review collection processing and delivery",
+        "description": "Search recent work and its individual delivery receipts across visible folders."
+      },
+      "mcp_delivery_retry": {
+        "summary": "Retry one failed MCP delivery",
+        "description": "Retry only the failed recipient while the original subscription remains valid."
+      },
       "collection_delivery_retry": {
         "summary": "Retry a collection completion notification",
         "description": "Schedule another attempt for the same event using its saved channel."
@@ -837,6 +845,9 @@
       "enabled": "Only enabled entries, or only paused ones.",
       "endpoint": "Only this endpoint.",
       "channel_id": "The notification channel ID.",
+      "search": "Match a work title or folder name.",
+      "failed": "Only show work with failed deliveries.",
+      "delivery_id": "The individual delivery ID.",
       "event_id": "The completion event ID.",
       "subscription_id": "The subscription ID.",
       "entry_id": "The watchlist entry id.",
