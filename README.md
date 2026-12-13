@@ -4,6 +4,14 @@
 
 DTK is a self-hosted data API and Web console for Douyin and TikTok. It stores collected data and downloaded media on your own machine and exposes them through REST and MCP.
 
+## Discuss new saves with ChatGPT Dot
+
+Save a video to a monitored collection. DTK downloads and transcribes it, then Dot reads the transcript, checks key frames and messages you. To follow the [setup guide](./AGENT-SETUP.md) (in Chinese), send this prompt to an agent with access to your computer or server.
+
+> Follow this guide to set up DTK from scratch and connect my ChatGPT Dot. Communicate with me in English. Verify the setup with a new save and confirm that Dot messages me about the video.
+>
+> https://github.com/LetTTGACO/dtk/blob/main/AGENT-SETUP.md
+
 ## DTK 1.0.0
 
 - Subscribe to collections from a client that supports MCP Events. When a new transcript is ready, the client can read it and inspect video frames over the same connection. [Set up event subscriptions](./documents/en/12-mcp.md#list_collections)
