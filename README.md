@@ -292,3 +292,13 @@ This fetches data from platforms that have their own terms, and it runs on your 
 under your control. Respect those terms and applicable law, respect the people whose
 content you collect, do not use it to harass anyone, and do not redistribute work that
 is not yours. Nobody else can enforce any of that for you.
+
+## Disclaimer
+
+1. This fork is based on version 5.1.13 of the upstream project. The upstream project removed support for one platform in version 5.2.0. This fork still includes the implementation from 5.1.13, but may change or remove it in a future release.
+
+2. I forked this project with a simple goal in mind. I wanted to save a video, have it transcribed automatically, and have ChatGPT Dot start a conversation with me about it. The underlying video download and data collection features come from the upstream project. My development and maintenance work focuses on collection subscriptions, content processing, and integration with ChatGPT Dot.
+
+3. This project is intended primarily for personal learning, knowledge management, and technical discussion. Follow applicable laws and platform terms of service. Only process content you have the right to access and use. Do not use this project for bulk data collection, unauthorised redistribution, or any other activity that infringes on others’ rights.
+
+4. This project is open source. You deploy and manage your own instance and are responsible for your accounts, your data, and how you use the software.
