@@ -203,7 +203,7 @@ async def test_collection_subscription_can_set_a_five_minute_interval(client, si
     await signed_in(client)
     listing = envelope(await client.get(PATH))["data"]
     assert listing["min_interval_seconds"] == 300
-    assert listing["default_interval_seconds"] == 3600
+    assert listing["default_interval_seconds"] == 600
 
     target = {"platform": "bilibili", "collection_id": "123"}
     if signed_in_scan:
@@ -235,7 +235,7 @@ async def test_new_collection_subscription_form_defaults(client, api_app):
     )
     listing = envelope(await client.get(PATH))["data"]
     assert listing["default_mode"] == "transcribe"
-    assert listing["default_interval_seconds"] == 3600
+    assert listing["default_interval_seconds"] == 600
     created = await client.post(
         PATH,
         json={"platform": "bilibili", "collection_id": "123", "mode": listing["default_mode"]},
@@ -243,7 +243,28 @@ async def test_new_collection_subscription_form_defaults(client, api_app):
     assert created.status_code == 201
     subscription = envelope(created)["data"]
     assert subscription["mode"] == "transcribe"
-    assert subscription["interval_seconds"] == 3600
+    assert subscription["interval_seconds"] == 600
+
+
+async def test_collection_defaults_only_apply_to_new_subscriptions(client, api_app):
+    await signed_in(client)
+    original = api_app.state.config.as_dict()
+    target = {"platform": "douyin", "collection_id": "100"}
+    saved = envelope(await client.post(PATH, json={**target, "interval_seconds": 3600}))["data"]
+
+    api_app.state.config = Config(
+        {**original, "watchlist.collection_default_interval_seconds": 1200}
+    )
+    listing = envelope(await client.get(PATH))["data"]
+    assert listing["default_interval_seconds"] == 1200
+    assert listing["items"][0]["interval_seconds"] == 3600
+    created = await client.post(PATH, json={**target, "collection_id": "101"})
+    assert envelope(created)["data"]["interval_seconds"] == 1200
+
+    api_app.state.config = Config({**original, "watchlist.collection_min_interval_seconds": 900})
+    assert envelope(await client.get(PATH))["data"]["default_interval_seconds"] == 900
+    unchanged = await client.patch(f"{PATH}/{saved['id']}", json={"enabled": False})
+    assert envelope(unchanged)["data"]["interval_seconds"] == 3600
 
 
 @pytest.mark.parametrize("offset", [-2_000, 237, 2_000])
