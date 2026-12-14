@@ -30,7 +30,7 @@ first and come back here when something needs changing.
 
 - [First install](#first-install) — empty directory to a console you can log in to
 - [The compose file, service by service](#the-compose-file-service-by-service) — read this before editing it
-- [The optional profiles](#the-optional-profiles) — whether you want `browser`, `downloader` and `transcriber`
+- [The optional profiles](#the-optional-profiles) · [ChatGPT Dot](#chatgpt-dot)
 - [Building the browser image: the CloakBrowser pin](#building-the-browser-image-the-cloakbrowser-pin) — this image is not published; you build it
 - [Environment variables](#environment-variables) — including the two ways Compose reads `.env`, which catches everyone once
 - [Volumes](#volumes) · [Ports and binding](#ports-and-binding) · [Behind a reverse proxy](#behind-a-reverse-proxy)
@@ -520,14 +520,14 @@ directly](./06-identities-and-proxies.md#a-platform-this-server-cannot-reach-dir
 | `browser-rpc` | `dtk-browser-rpc` | `browser` | **yes** | Headless browser: mints Douyin and TikTok guest identities, optional signing fallback for them |
 | `downloader` | `dtk-downloader` | `downloader` | **yes** | Go sidecar that writes media files to a volume |
 | `transcriber` | `dtk-transcriber` | `transcriber` | **yes** | Offline FunASR speech-to-text for stored videos; no network route |
+| `mcp-tunnel` | `ghcr.io/openai/tunnel-client` | `dot` | Required for Dot | Forwards ChatGPT plugin requests to the internal DTK `/mcp/` endpoint |
 
 Three networks:
 
 - **`data`** is declared `internal: true`. `postgres` and `redis` sit on it and have no route off
   the host at all — not to the internet, not to anything outside the compose project.
-- **`edge`** is an ordinary bridge network. `api`, `worker`, `browser-rpc` and `downloader` are on
-  it because they need egress. `browser-rpc` and `downloader` are on `edge` **only**: neither has
-  any reason to reach the database, so neither can.
+- **`edge`** provides outbound access. Both `api` and `worker` join it. The only network
+  for `browser-rpc`, `downloader` and `mcp-tunnel` is `edge`.
 - **`compute`** is `internal: true` as well. `transcriber` is on it and nothing else, so the
   sidecar can reach neither the internet nor the database; `api` and `worker` join it to call the
   sidecar. Its models are mounted, so it has nothing to fetch.
@@ -847,7 +847,7 @@ Give the path as an absolute one: the compose default, `./models/funasr-onnx`, i
 browser runs on the same host, read
 [When transcription and the browser share a host](#when-transcription-and-the-browser-share-a-host).
 
-All three at once:
+To start the browser, downloader and transcriber together, run
 
 ```bash
 COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
@@ -859,6 +859,26 @@ rather than the running stack, so without the flags Compose does not know those 
 a `down` without them stops the core services and leaves the profile containers running. `ps` and
 `logs <service>` find the running containers by project label and need no flags. If you get tired of
 repeating them, export `COMPOSE_PROFILES=browser,downloader,transcriber` in your shell.
+
+### ChatGPT Dot
+
+Follow the [agent setup guide](../../AGENT-SETUP.md) to initialize DTK and issue a dedicated API key before enabling `dot`. Compose runs a pinned [official OpenAI image](https://github.com/openai/tunnel-client/blob/v0.0.23/docs/deployment/docker.md). It connects to OpenAI over outbound HTTPS and adds `X-API-Key` when forwarding requests to `http://api:8000/mcp/`. Choose no additional authentication in the ChatGPT plugin. Restrict tunnel and plugin access to trusted users who may exercise all permissions of this key.
+
+Create a directory outside the checkout with permissions `700`. Save the raw OpenAI runtime key in `openai.key` and the dedicated DTK key in `dtk.key`, both with permissions `600`. Set these non-secret values in the repository root `.env`.
+
+- Set `DTK_DOT_TUNNEL_ID` to the tunnel ID associated with the target ChatGPT workspace.
+- Set `DTK_DOT_DIR` to the absolute directory path. The default is `~/.config/dtk-tunnel`.
+- Set `DTK_DOT_USER` to the numeric UID:GID that can read both files. The default is `1000:1000`. Run `id -u` and `id -g` as the file owner on the host to check.
+- Append `dot` to the active `COMPOSE_PROFILES` list, for example `browser,downloader,transcriber,dot`.
+
+Run these commands from the repository root. Use the same environment file for subsequent starts.
+
+```sh
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml ps mcp-tunnel
+```
+
+The health check requires client readiness and at least one successful OpenAI poll. A client can still report `healthy` if DTK rejects the key. Verify that the plugin can call `list_collections` and discover `collection.ready`. After replacing a key file, use the same Compose prefix with `up -d --no-deps --force-recreate --wait mcp-tunnel` to remount the files. Check event subscription ownership and expiration after changing the DTK key.
 
 ## Building the browser image: the CloakBrowser pin
 

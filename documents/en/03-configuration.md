@@ -41,7 +41,7 @@ Two details worth knowing before you trust a listing:
 
 ## Bootstrap settings
 
-Read once at process start by `BootstrapSettings` in `src/dtk/core/config.py`. All are prefixed `DTK_`; the process also reads a `.env` file from its working directory, and the compose file passes the repository-root `.env` into every container.
+Read once at process start by `BootstrapSettings` in `src/dtk/core/config.py`. All are prefixed `DTK_`. The process also reads a `.env` file from its working directory. Compose passes the repository-root `.env` to the DTK application containers and configures the tunnel separately.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -81,7 +81,11 @@ See [Installation and deployment](./02-installation.md) for what to put in front
 
 ## Sidecar environment
 
-The optional containers have their own environment, read once at start. None of them talks to the database, and compose blanks `DTK_SECRET_KEY` for all three.
+The browser, downloader and transcriber read their environment at startup. None connects to the database. Compose blanks `DTK_SECRET_KEY` for all three.
+
+### mcp-tunnel (`DTK_DOT_*`)
+
+Add `dot` to `COMPOSE_PROFILES` in the repository root `.env`. Compose reads the tunnel ID, key directory and container user from `DTK_DOT_TUNNEL_ID`, `DTK_DOT_DIR` and `DTK_DOT_USER`. It passes both keys through file mounts only. See [ChatGPT Dot](./02-installation.md#chatgpt-dot) for startup and key rotation.
 
 ### browser-rpc (`DTK_BROWSER_*`)
 

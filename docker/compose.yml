@@ -5,10 +5,8 @@
 #   docker compose -p dtk -f docker/compose.yml logs api    # setup token
 #
 # Only `api` publishes a port, bound to loopback. postgres and redis sit on an
-# internal network with no route off the host at all. Everything the containers
-# need beyond that comes from ../.env, which docker/README.md shows how to write
-# and which is never committed (docs/design/08-security.md,
-# docs/design/09-deployment.md).
+# internal network with no route off the host at all. See docker/README.md
+# for ../.env. The Dot tunnel reads its two keys from separate files.
 #
 # Note on ../.env: compose resolves `env_file` paths relative to this file, so
 # service variables come from the repository root .env even though the project
@@ -302,6 +300,50 @@ services:
       start_period: 40s
     restart: unless-stopped
     stop_grace_period: 30s
+
+  # Enable after administrator setup, once DTK can issue the dedicated key.
+  # Keep the two keys out of the shared env_file and the build context.
+  mcp-tunnel:
+    profiles: [dot]
+    image: ghcr.io/openai/tunnel-client:v0.0.23@sha256:6142bf2ce43d806076f2feaeb1517c526117febd68a6b458b7b9dc9d3225a1b7
+    user: "${DTK_DOT_USER:-1000:1000}"
+    command:
+      - --control-plane.api-key=file:/run/secrets/openai.key
+    environment:
+      CONTROL_PLANE_TUNNEL_ID: "${DTK_DOT_TUNNEL_ID:-}"
+      MCP_SERVER_URL: http://api:8000/mcp/
+      MCP_OAUTH_DISCOVERY: disabled
+      MCP_EXTRA_HEADERS: "X-API-Key: file:/run/secrets/dtk.key"
+    volumes:
+      - type: bind
+        source: ${DTK_DOT_DIR:-~/.config/dtk-tunnel}/openai.key
+        target: /run/secrets/openai.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DTK_DOT_DIR:-~/.config/dtk-tunnel}/dtk.key
+        target: /run/secrets/dtk.key
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "/usr/bin/tunnel-client", "health", "--port", "8080", "--require-control-plane-poll"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
+    restart: unless-stopped
 
   worker:
     <<: *app

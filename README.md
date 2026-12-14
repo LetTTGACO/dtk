@@ -12,8 +12,9 @@ Save a video to a monitored collection. DTK downloads and transcribes it, then D
 >
 > https://github.com/LetTTGACO/dtk/blob/main/AGENT-SETUP.md
 
-## DTK 1.0.0
+## DTK 1.1.0
 
+- [Connect ChatGPT Dot with Docker Compose](./documents/en/02-installation.md#chatgpt-dot). Initialize DTK, then enable the `dot` profile to run the official OpenAI tunnel client. The container mounts both key files read-only and publishes no host ports.
 - Subscribe to collections from a client that supports MCP Events. When a new transcript is ready, the client can read it and inspect video frames over the same connection. [Set up event subscriptions](./documents/en/12-mcp.md#list_collections)
 - Subscribe to supported collections. Choose whether to monitor new items, download them, or download and transcribe videos. A successful Douyin article download keeps the original text in Markdown. [Collections and notifications](./documents/en/08-downloads-and-library.md#collection-notifications-and-reading-saved-material)
 - Transcribe videos locally with SenseVoiceSmall, then read the transcript and frames using a durable video task ID. [Transcription guide](./documents/en/08-downloads-and-library.md#turning-a-stored-video-into-text)

@@ -611,7 +611,7 @@ RUNTIME_SETTINGS: dict[str, SettingSpec] = {
         ),
         SettingSpec(
             "watchlist.collection_default_interval_seconds",
-            60 * 60,
+            10 * 60,
             Scope.RUNTIME,
             int,
             "Default scan interval for a new collection subscription.",

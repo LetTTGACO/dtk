@@ -40,7 +40,7 @@
 
 ## Bootstrap 配置
 
-由 `src/dtk/core/config.py` 中的 `BootstrapSettings` 在进程启动时读取一次，全部以 `DTK_` 为前缀；进程还会读取工作目录下的 `.env` 文件，compose 则把仓库根目录的 `.env` 传给每个容器。
+由 `src/dtk/core/config.py` 中的 `BootstrapSettings` 在进程启动时读取一次，全部以 `DTK_` 为前缀。进程还会读取工作目录下的 `.env` 文件。Compose 将仓库根目录的 `.env` 传给 DTK 应用容器，隧道容器单独配置。
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
@@ -80,7 +80,11 @@ DTK_BIND_HOST=0.0.0.0 docker compose -p dtk -f docker/compose.yml up -d
 
 ## Sidecar 环境变量
 
-这几个可选容器有各自的环境变量，同样在启动时读取一次。它们都不连数据库，compose 也把三者的 `DTK_SECRET_KEY` 都置空。
+浏览器、下载器和转录器有各自的环境变量，在启动时读取。它们都不连数据库，Compose 会把这三个容器的 `DTK_SECRET_KEY` 置空。
+
+### mcp-tunnel（`DTK_DOT_*`）
+
+在根目录 `.env` 的 `COMPOSE_PROFILES` 中加入 `dot`。Compose 从 `DTK_DOT_TUNNEL_ID`、`DTK_DOT_DIR` 和 `DTK_DOT_USER` 读取隧道 ID、密钥目录和容器运行身份。两把密钥只通过文件挂载传入。启动与更换密钥见 [ChatGPT Dot](./02-installation.md#chatgpt-dot)。
 
 ### browser-rpc（`DTK_BROWSER_*`）
 

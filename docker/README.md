@@ -21,7 +21,9 @@ docker/
 
 ## Quick start
 
-The API container serves all 13 MCP tools at `/mcp/`. Connect with a DTK API key and give it the scopes for the tools you plan to call. Download and transcription jobs use their respective Compose profiles. See [MCP and AI agents](../documents/en/12-mcp.md).
+The API container serves MCP tools and events at `/mcp/`. Connect with a DTK API key and give it the scopes for the tools you plan to call. Download and transcription jobs use their respective Compose profiles. See [MCP and AI agents](../documents/en/12-mcp.md).
+
+For [ChatGPT Dot](../AGENT-SETUP.md), initialize DTK first, then enable the [`dot` profile](../documents/en/02-installation.md#chatgpt-dot) to run OpenAI's official `mcp-tunnel` client alongside the API. The client reads two dedicated key files and publishes no host ports.
 
 Everything here runs from a checkout, so start with one if you do not have it:
 

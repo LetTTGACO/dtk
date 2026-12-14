@@ -27,7 +27,7 @@
 
 - [首次安装](#首次安装) —— 从空目录到能访问控制台
 - [compose 文件逐个服务讲解](#compose-文件逐个服务讲解) —— 改它之前先读这节
-- [可选 profile](#可选-profile) —— `browser`、`downloader` 和 `transcriber` 到底要不要开
+- [可选 profile](#可选-profile) · [ChatGPT Dot](#chatgpt-dot)
 - [构建浏览器镜像：CloakBrowser 版本固定](#构建浏览器镜像cloakbrowser-版本固定) —— 这个镜像不发布，只能本地构建
 - [环境变量](#环境变量) —— 包括 compose 读 `.env` 的两种方式，踩过的人都记得
 - [数据卷](#数据卷) · [端口与监听地址](#端口与监听地址) · [放在反向代理后面](#放在反向代理后面)
@@ -462,13 +462,13 @@ npm config get registry
 | `browser-rpc` | `dtk-browser-rpc` | `browser` | **是** | 无头浏览器：铸造抖音和 TikTok 的游客身份，以及给它们做可选的签名兜底 |
 | `downloader` | `dtk-downloader` | `downloader` | **是** | 把媒体文件写到数据卷上的 Go sidecar |
 | `transcriber` | `dtk-transcriber` | `transcriber` | **是** | 离线 FunASR 语音转文字，处理已下载的视频；没有任何网络出口 |
+| `mcp-tunnel` | `ghcr.io/openai/tunnel-client` | `dot` | 接入 Dot 必需 | 将 ChatGPT 插件请求转发到 DTK 内部的 `/mcp/` |
 
 三个网络：
 
 - **`data`** 声明为 `internal: true`。`postgres` 和 `redis` 挂在上面，完全没有出宿主机的路由——既到不了
   互联网，也到不了这个 compose 项目之外的任何东西。
-- **`edge`** 是普通的桥接网络。`api`、`worker`、`browser-rpc` 和 `downloader` 在上面，因为它们需要出网。
-  `browser-rpc` 和 `downloader` **只**在 `edge` 上：两者都没有理由访问数据库，所以它们也访问不到。
+- **`edge`** 提供出站连接。`api` 和 `worker` 加入该网络，`browser-rpc`、`downloader` 和 `mcp-tunnel` 只加入这个网络。
 - **`compute`** 同样是 `internal: true`。只有 `transcriber` 挂在上面，所以这个 sidecar 既出不了网，也碰不到
   数据库；`api` 和 `worker` 加入它，是为了调用 sidecar。模型是挂载进去的，它没有任何东西需要下载。
 
@@ -738,7 +738,7 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
 compose 里的默认值 `./models/funasr-onnx` 是相对 `docker/` 解析的，不是仓库根目录。浏览器也在同一台机器上的话，读一下
 [转写和浏览器在同一台机器上](#转写和浏览器在同一台机器上)。
 
-三个一起开：
+同时启用浏览器、下载器和转录器：
 
 ```bash
 COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
@@ -749,6 +749,26 @@ COMPOSE_ENV_FILES=.env docker compose -p dtk -f docker/compose.yml \
 不带参数 Compose 就不知道这些服务存在——而不带参数的 `down` 会停掉核心服务、把 profile 里的容器留在原地
 继续跑。`ps` 和 `logs <服务名>` 靠项目标签找到正在运行的容器，不需要这些参数。嫌麻烦就在 shell 里
 `export COMPOSE_PROFILES=browser,downloader,transcriber`。
+
+### ChatGPT Dot
+
+按 [Agent 接入指南](../../AGENT-SETUP.md)先启动 DTK 并创建专用 API Key，再启用 `dot`。Compose 使用固定版本的 [OpenAI 官方隧道镜像](https://github.com/openai/tunnel-client/blob/v0.0.23/docs/deployment/docker.md)，通过出站 HTTPS 连接 OpenAI。隧道容器自动向 `http://api:8000/mcp/` 添加 `X-API-Key`，插件端无需再填 DTK 密钥。仅授权可信用户使用此连接。
+
+在项目外的同一目录下分别保存 `openai.key`（OpenAI 运行密钥）和 `dtk.key`（DTK 专用密钥），每份只写原始值。目录权限用 `700`，文件权限用 `600`。在仓库根目录的 `.env` 中设置以下非敏感配置。
+
+- `DTK_DOT_TUNNEL_ID` 填写与目标 ChatGPT 工作区关联的 Tunnel ID。
+- `DTK_DOT_DIR` 指向密钥目录的绝对路径，默认是 `~/.config/dtk-tunnel`。
+- `DTK_DOT_USER` 填写能读取两份文件的数字 UID:GID，默认是 `1000:1000`。在宿主机上以文件所有者身份运行 `id -u` 和 `id -g` 核对。
+- `COMPOSE_PROFILES` 保留已启用的服务并加入 `dot`，例如 `browser,downloader,transcriber,dot`。
+
+在仓库根目录运行以下命令，后续启动也使用同一份 `.env`。
+
+```sh
+docker compose --env-file .env -p dtk -f docker/compose.yml up -d --wait
+docker compose --env-file .env -p dtk -f docker/compose.yml ps mcp-tunnel
+```
+
+健康检查要求客户端就绪并至少成功轮询 OpenAI 一次。即使 DTK 拒绝了密钥，客户端仍可能显示 `healthy`。在插件中确认能调用 `list_collections` 并发现 `collection.ready`。更换密钥文件后，用上面的 Compose 命令前缀执行 `up -d --no-deps --force-recreate --wait mcp-tunnel`，让容器重新挂载文件。更换 DTK Key 后核对事件订阅归属和有效期。
 
 ## 构建浏览器镜像：CloakBrowser 版本固定
 
