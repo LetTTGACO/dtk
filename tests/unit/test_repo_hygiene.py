@@ -701,6 +701,41 @@ def test_every_service_has_a_memory_and_process_ceiling() -> None:
     assert "x-app-limits" in anchors
 
 
+def test_dot_tunnel_is_isolated_from_application_secrets_and_data() -> None:
+    import yaml
+
+    services = yaml.safe_load(_compose_source())["services"]
+    tunnel = services["mcp-tunnel"]
+    assert tunnel["profiles"] == ["dot"]
+    assert re.fullmatch(r"ghcr.io/openai/tunnel-client:v[\d.]+@sha256:[\da-f]{64}", tunnel["image"])
+    assert tunnel["networks"] == ["edge"]
+    assert not tunnel.get("ports")
+    assert not tunnel.get("env_file")
+    assert tunnel["read_only"] and tunnel["cap_drop"] == ["ALL"]
+    assert tunnel["depends_on"]["api"]["condition"] == "service_healthy"
+    assert "--require-control-plane-poll" in tunnel["healthcheck"]["test"]
+    for name, service in services.items():
+        if name != "mcp-tunnel":
+            assert "mcp-tunnel" not in service.get("depends_on", {})
+            assert "DTK_DOT_DIR" not in str(service.get("volumes", []))
+
+
+def test_dot_keys_are_separate_read_only_files_for_their_respective_endpoints() -> None:
+    import yaml
+
+    tunnel = yaml.safe_load(_compose_source())["services"]["mcp-tunnel"]
+    mounts = {v["target"]: v for v in tunnel["volumes"]}
+    assert set(mounts) == {"/run/secrets/openai.key", "/run/secrets/dtk.key"}
+    for path, mount in mounts.items():
+        assert mount["source"].endswith("/" + Path(path).name)
+        assert mount["read_only"] and not mount["bind"]["create_host_path"]
+    assert tunnel["command"] == ["--control-plane.api-key=file:/run/secrets/openai.key"]
+    env = tunnel["environment"]
+    assert env["MCP_SERVER_URL"] == "http://api:8000/mcp/"
+    assert env["MCP_EXTRA_HEADERS"] == "X-API-Key: file:/run/secrets/dtk.key"
+    assert "CONTROL_PLANE_API_KEY" not in env
+
+
 def test_the_heaviest_service_is_bounded_below_the_host() -> None:
     """browser-rpc measured 2.57 GiB and 629% CPU; unbounded it starves the rest."""
     import yaml

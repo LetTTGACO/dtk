@@ -12,8 +12,9 @@ DTK 提供可自部署的抖音和 TikTok 数据接口与 Web 控制台。采集
 >
 > https://github.com/LetTTGACO/dtk/blob/main/AGENT-SETUP.md
 
-## DTK 1.0.0
+## DTK 1.1.0
 
+- [用 Docker Compose 接入 ChatGPT Dot](./documents/zh/02-installation.md#chatgpt-dot)。先初始化 DTK，再启用 `dot`，由 Compose 管理 OpenAI 官方隧道客户端。两把密钥只读挂载到隧道容器，无需新增宿主机端口。
 - 让支持 MCP Events 的客户端订阅收藏夹。新视频转录完成后，客户端可以通过同一连接读稿、取帧和分析内容。[配置事件订阅](./documents/zh/12-mcp.md#list_collections)
 - 订阅支持的收藏夹，可选择仅监测、自动下载，或下载并转录视频。抖音文章下载成功后保留 Markdown 原文。[收藏订阅的通知与材料回读](./documents/zh/08-downloads-and-library.md#收藏订阅的通知与材料回读)
 - 用 SenseVoiceSmall 在本机转录视频，之后通过长期有效的视频任务 ID 读取转录和画面。[视频转录](./documents/zh/08-downloads-and-library.md#把已存的视频转成文字)
